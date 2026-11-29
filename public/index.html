@@ -116,7 +116,11 @@
     .tab { font-size: 13px; padding: 11px 4px; }
     input { -webkit-user-select: text; user-select: text; }
     .adminBox { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-bottom: 6px; }
-    #admTarget { width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--card); color: inherit; font-size: 15px; }
+    #admSearch { width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--card); color: inherit; font-size: 15px; }
+    #admCurrent { margin: 8px 2px 0; font-size: 14px; font-weight: 700; }
+    #admList { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .admP { border: 0; border-radius: 10px; padding: 8px 10px; background: var(--card); color: inherit; font-size: 13px; cursor: pointer; touch-action: manipulation; text-align: left; }
+    .admP.on { background: var(--gold); color: #2b1f06; font-weight: 700; }
     #admMsg { min-height: 20px; margin: 8px 2px 0; font-size: 13px; opacity: .85; }
     .admRow { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
     .admHead { display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -191,7 +195,9 @@
     </div>
     <div class="view" id="viewAdmin" hidden>
       <div class="adminBox">
-        <select id="admTarget"><option value="self">Я</option></select>
+        <input id="admSearch" type="text" placeholder="Поиск: @тег, ID или имя" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="admCurrent">Редактируешь: себя</div>
+        <div id="admList"></div>
         <div id="admMsg"></div>
         <div id="admFields"></div>
       </div>
@@ -244,6 +250,9 @@
     let isAdmin = false;   // сервер сообщает, админ ли ты
     let admTarget = null;  // null = я, иначе id другого игрока
     let admView = null;    // состояние выбранного другого игрока
+    let admMeta = null;    // имя, тег и id выбранного игрока
+    let admPlayers = [];   // результаты поиска
+    let admTimer = null;
     let admBuilt = false;
     let admBusy = false;
     let clockOffset = 0; // разница между часами сервера и телефона
@@ -508,7 +517,7 @@
       if (name === 'tree' && !treeBuilt) buildTree();
       if (name === 'admin' && isAdmin) {
         if (!admBuilt) buildAdmin();
-        loadAdminPlayers();
+        loadAdminPlayers($('admSearch').value);
         if (admTarget !== null) admApply([]);
       }
       render();
@@ -670,31 +679,60 @@
         admApply([{ field: row.dataset.id, mode: btn.dataset.mode, value: v }]);
         input.value = '';
       });
-      $('admTarget').addEventListener('change', () => {
-        const v = $('admTarget').value;
-        admTarget = v === 'self' ? null : Number(v);
-        admView = null;
-        admMsg('');
-        if (admTarget !== null) admApply([]);
-        render();
+      $('admSearch').addEventListener('input', () => {
+        clearTimeout(admTimer);
+        admTimer = setTimeout(() => loadAdminPlayers($('admSearch').value), 300);
+      });
+      $('admList').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-pid]');
+        if (!btn) return;
+        if (btn.dataset.pid === 'self') selectTarget(null);
+        else selectTarget(admPlayers.find((p) => String(p.id) === btn.dataset.pid));
       });
       admBuilt = true;
     }
 
-    async function loadAdminPlayers() {
+    const playerLabel = (p) => p.name + (p.username ? ' @' + p.username : '') + ' · ур. ' + p.level + ' · ' + p.id;
+
+    function renderAdmList() {
+      const list = $('admList');
+      list.innerHTML = '';
+      const add = (pid, text, on) => {
+        const b = document.createElement('button');
+        b.className = 'admP' + (on ? ' on' : '');
+        b.dataset.pid = pid;
+        b.textContent = text;
+        list.appendChild(b);
+      };
+      add('self', 'Я', admTarget === null);
+      for (const p of admPlayers) {
+        if (p.isMe) continue;
+        add(String(p.id), playerLabel(p), admTarget === p.id);
+      }
+      $('admCurrent').textContent = admTarget === null
+        ? 'Редактируешь: себя'
+        : 'Редактируешь: ' + (admMeta ? playerLabel(admMeta) : admTarget);
+    }
+
+    function selectTarget(p) {
+      if (!p || p.isMe) { admTarget = null; admMeta = null; }
+      else { admTarget = p.id; admMeta = p; }
+      admView = null;
+      admMsg('');
+      renderAdmList();
+      if (admTarget !== null) admApply([]);
+      render();
+    }
+
+    async function loadAdminPlayers(q) {
       try {
-        const data = await api('/api/admin/players', 'GET');
-        const sel = $('admTarget');
-        const keep = sel.value;
-        sel.innerHTML = '<option value="self">Я</option>';
-        for (const p of data.players) {
-          if (p.isMe) continue;
-          const o = document.createElement('option');
-          o.value = String(p.id);
-          o.textContent = p.name + ' · ур. ' + p.level + ' · ' + p.id;
-          sel.appendChild(o);
-        }
-        if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+        const data = await api('/api/admin/players?q=' + encodeURIComponent((q || '').trim()), 'GET');
+        admPlayers = data.players;
+        renderAdmList();
+        // единственный результат поиска выбираем сразу
+        if (q && q.trim() && admPlayers.length === 1) selectTarget(admPlayers[0]);
+        else if (q && q.trim() && admPlayers.length === 0) admMsg('Никого не нашёл');
+        else admMsg('');
       } catch (err) {
         admMsg('Не удалось загрузить игроков');
       }

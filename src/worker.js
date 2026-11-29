@@ -89,6 +89,12 @@ async function loadPlayer(env, user, nowMs, create = true) {
 
   let p = await find();
   let isNew = false;
+  if (p && create && ((p.username ?? null) !== (user.username ?? null) || (p.first_name ?? null) !== (user.first_name ?? null))) {
+    await env.DB.prepare('UPDATE players SET username = ?, first_name = ? WHERE telegram_id = ?')
+      .bind(user.username ?? null, user.first_name ?? null, user.id)
+      .run();
+    p = { ...p, username: user.username ?? null, first_name: user.first_name ?? null };
+  }
   if (!p && !create) return { p: null, isNew: false };
   if (!p) {
     const s = balance.start;
@@ -409,18 +415,34 @@ async function handleSmith(request, env) {
   });
 }
 
-// GET /api/admin/players: список игроков для выбора (только админ).
+// GET /api/admin/players?q=...: поиск игроков (только админ).
+// q: @тег, число (Telegram ID) или часть имени. Пустой q даёт последних активных.
 async function handleAdminPlayers(request, env) {
   const auth = await authUser(request, env);
   if (!auth.user) return unauthorized(env, auth.reason);
   if (!isAdmin(auth.user, env)) return json({ error: 'forbidden' }, 403);
 
-  const res = await env.DB.prepare(
-    'SELECT telegram_id, first_name, username, level, gold FROM players ORDER BY last_sync_at DESC LIMIT 30'
-  ).all();
+  const q = (new URL(request.url).searchParams.get('q') || '').trim().replace(/^@/, '').slice(0, 64);
+  let sql = 'SELECT telegram_id, first_name, username, level FROM players';
+  const args = [];
+  if (q) {
+    const like = '%' + q.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
+    const likeName = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
+    if (/^\d+$/.test(q)) {
+      sql += " WHERE telegram_id = ? OR LOWER(username) LIKE ? ESCAPE '\\'";
+      args.push(Number(q), like);
+    } else {
+      sql += " WHERE LOWER(username) LIKE ? ESCAPE '\\' OR first_name LIKE ? ESCAPE '\\'";
+      args.push(like, likeName);
+    }
+  }
+  sql += ' ORDER BY last_sync_at DESC LIMIT 30';
+
+  const res = await env.DB.prepare(sql).bind(...args).all();
   const players = (res.results || []).map((r) => ({
     id: r.telegram_id,
     name: r.first_name || r.username || String(r.telegram_id),
+    username: r.username || null,
     level: r.level,
     isMe: r.telegram_id === auth.user.id,
   }));
