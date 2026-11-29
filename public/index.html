@@ -79,6 +79,12 @@
     .tab.on { background: var(--gold); color: #2b1f06; }
     #treeList { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
     .bonuses { background: var(--card); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+    .subtabs { display: flex; gap: 8px; margin-top: 10px; }
+    .sub { flex: 1; padding: 9px; border: 0; border-radius: 10px; background: var(--card); color: inherit; font-weight: 700; font-size: 14px; cursor: pointer; touch-action: manipulation; }
+    .sub.on { background: var(--gold); color: #2b1f06; }
+    .treeLocked { padding: 24px 8px; text-align: center; opacity: .8; line-height: 1.5; }
+    .treeLocked[hidden], .treeWrap[hidden], .shead[hidden], .node[hidden] { display: none; }
+    #smStreak { min-height: 18px; font-size: 13px; opacity: .8; text-align: center; }
     .shead { display: flex; gap: 8px; align-items: baseline; margin: 14px 2px 6px; }
     .shead b { font-size: 16px; }
     .shead span { font-size: 12px; opacity: .7; }
@@ -178,6 +184,7 @@
           <div class="coin empty" id="coin"><span id="coinText"></span></div>
           <div class="cool"><div id="coolBar"></div></div>
           <div id="smHint"></div>
+          <div id="smStreak"></div>
         </div>
         <div class="row" style="margin-bottom: 8px">
           <button class="btn" id="btnCast">Отлить</button>
@@ -203,6 +210,10 @@
       </div>
     </div>
     <div class="view" id="viewTree" hidden>
+      <div class="subtabs">
+        <button class="sub on" id="subMine">Рудник</button>
+        <button class="sub" id="subSmelter">Плавильня</button>
+      </div>
       <div id="treeList"></div>
     </div>
     <div id="status">Загрузка...</div>
@@ -224,7 +235,7 @@
 
   <script type="module">
     import { levelInfo, applyClicks, minerPrice, minersCost, workerPrice, workersCost } from './core.js';
-    import { NODES, BRANCH_INFO, NODE_BY_ID, checkBuy } from './talents.js';
+    import { NODES, BRANCH_INFO, NODE_BY_ID, checkBuy, nodeCost } from './talents.js';
     import { CURRENCIES } from './currencies.js';
 
     const tg = window.Telegram && window.Telegram.WebApp;
@@ -258,6 +269,7 @@
     let clockOffset = 0; // разница между часами сервера и телефона
     let view = 'mine';
     let treeBuilt = false;
+    let treeSel = 'mine';
     const nodeEls = {};
 
     // Все запросы к серверу идут строго по очереди.
@@ -288,7 +300,8 @@
 
     function fmt(n) {
       if (n >= 1000) return Math.floor(n).toLocaleString('ru-RU');
-      return (Math.round(n * 10) / 10).toString().replace('.', ',');
+      const digits = n >= 100 ? 10 : 100; // до 100 показываем две цифры после запятой
+      return (Math.round(n * digits) / digits).toString().replace('.', ',');
     }
 
     function fmtDuration(sec) {
@@ -411,17 +424,33 @@
 
     function buildTree() {
       const root = $('treeList');
-      const box = document.createElement('div');
-      box.className = 'bonuses';
-      box.id = 'bonuses';
-      root.appendChild(box);
+      const wraps = {};
+      for (const tree of ['mine', 'smelter']) {
+        const wrap = document.createElement('div');
+        wrap.className = 'treeWrap';
+        wrap.id = 'tree_' + tree;
+        const box = document.createElement('div');
+        box.className = 'bonuses';
+        box.id = 'bonuses_' + tree;
+        wrap.appendChild(box);
+        if (tree === 'smelter') {
+          const lock = document.createElement('div');
+          lock.className = 'treeLocked';
+          lock.id = 'treeLockedSmelter';
+          lock.textContent = 'Дерево плавильни откроется после таланта «Ключ от плавильни» в древе рудника.';
+          wrap.appendChild(lock);
+        }
+        root.appendChild(wrap);
+        wraps[tree] = wrap;
+      }
       for (const br of BRANCH_INFO) {
+        const wrap = wraps[br.tree];
         const head = document.createElement('div');
         head.className = 'shead';
         head.innerHTML = '<b></b><span></span><span class="cnt"></span>';
         head.children[0].textContent = br.name;
         head.children[1].textContent = br.desc;
-        root.appendChild(head);
+        wrap.appendChild(head);
         nodeEls['cnt_' + br.id] = head.children[2];
         for (const n of NODES.filter((x) => x.branch === br.id)) {
           const card = document.createElement('div');
@@ -432,8 +461,8 @@
           card.querySelector('.eff').textContent = n.text;
           const btn = card.querySelector('button');
           btn.dataset.id = n.id;
-          if (n.cost.nuggets !== undefined) btn.classList.add('dia');
-          root.appendChild(card);
+          if (nodeCost(n).key === 'nuggets') btn.classList.add('dia');
+          wrap.appendChild(card);
           nodeEls[n.id] = { card, why: card.querySelector('.why'), btn };
         }
       }
@@ -445,44 +474,76 @@
     }
 
     function priceLabel(n) {
-      return n.cost.nuggets !== undefined ? n.cost.nuggets + ' ◆' : fmt(n.cost.gold) + ' зол.';
+      const { key, need } = nodeCost(n);
+      if (key === 'nuggets') return need + ' ◆';
+      if (key === 'aksum') return fmt(need) + ' акс.';
+      return fmt(need) + ' зол.';
+    }
+
+    function setTreeSel(name) {
+      treeSel = name;
+      $('subMine').classList.toggle('on', name === 'mine');
+      $('subSmelter').classList.toggle('on', name === 'smelter');
+      if (treeBuilt) {
+        $('tree_mine').hidden = name !== 'mine';
+        $('tree_smelter').hidden = name !== 'smelter';
+        $('treeList').scrollTop = 0;
+      }
+      render();
     }
 
     function updateTree(d) {
       if (!treeBuilt) return;
+      $('tree_mine').hidden = treeSel !== 'mine';
+      $('tree_smelter').hidden = treeSel !== 'smelter';
       const level = levelInfo(d.xp).level;
       const owned = S.talents;
+      const wallet = { gold: d.gold, aksum: d.aksum, nuggets: d.nuggets };
+      const smOpen = !!S.smelterUnlocked;
+      $('treeLockedSmelter').hidden = smOpen;
       const counts = {};
       const total = {};
       for (const n of NODES) {
         total[n.branch] = (total[n.branch] || 0) + 1;
         if (owned.includes(n.id)) counts[n.branch] = (counts[n.branch] || 0) + 1;
         const el = nodeEls[n.id];
-        const err = checkBuy(n, owned, level, d.gold, d.nuggets);
+        el.card.hidden = n.tree === 'smelter' && !smOpen;
+        const err = checkBuy(n, owned, level, wallet);
         let cls = 'node';
         let why = '';
         if (err === 'owned') cls += ' owned';
         else if (err === 'requires' || err === 'level') cls += ' locked';
         if (err === 'requires') {
           const missing = n.req.filter((r) => !owned.includes(r));
-          why = n.id === 'final'
+          why = n.id === 'final' || n.id === 'sfinal'
             ? 'Нужны все остальные таланты (осталось ' + missing.length + ')'
             : 'Сначала: ' + missing.slice(0, 2).map((r) => NODE_BY_ID[r].name).join(', ');
         } else if (err === 'level') why = 'Нужен уровень ' + n.level;
-        else if (err === 'funds') why = n.cost.nuggets !== undefined ? 'Не хватает самородков' : 'Не хватает золота';
+        else if (err === 'funds') {
+          const k = nodeCost(n).key;
+          why = k === 'nuggets' ? 'Не хватает самородков' : k === 'aksum' ? 'Не хватает Аксуммов' : 'Не хватает золота';
+        }
         if (el.card.className !== cls) el.card.className = cls;
         setText(el.why, why);
         setText(el.btn, err === 'owned' ? 'Куплено' : priceLabel(n));
         el.btn.disabled = err !== null;
       }
-      for (const br of BRANCH_INFO) setText(nodeEls['cnt_' + br.id], (counts[br.id] || 0) + ' / ' + total[br.id]);
+      for (const br of BRANCH_INFO) {
+        setText(nodeEls['cnt_' + br.id], (counts[br.id] || 0) + ' / ' + total[br.id]);
+        nodeEls['cnt_' + br.id].parentElement.hidden = br.tree === 'smelter' && !smOpen;
+      }
 
-      const em = mods;
-      setText($('bonuses'),
-        'Золото за клик (малая жила): ' + fmt(em.clickGold) + '\n' +
-        'Один шахтёр: ' + fmt(em.minerGold) + ' золота в секунду\n' +
-        'Опыт: ×' + String(Math.round(em.xpMult * 100) / 100).replace('.', ',') + '\n' +
-        'Шанс удвоить самородки: ' + Math.round(em.doubleNugget * 100) + '%');
+      const xp = String(Math.round(mods.xpMult * 100) / 100).replace('.', ',');
+      const dbl = 'Шанс удвоить самородки: ' + Math.round(mods.doubleNugget * 100) + '%';
+      setText($('bonuses_mine'),
+        'Золото за клик (малая жила): ' + fmt(mods.clickGold) + '\n' +
+        'Один шахтёр: ' + fmt(mods.minerGold) + ' золота в секунду\n' +
+        'Опыт: ×' + xp + ' (общий для обоих деревьев)\n' + dbl);
+      setText($('bonuses_smelter'),
+        'Монета в 1 Аксумм даёт: ' + fmt(mods.coinMult) + '\n' +
+        'Один кузнец: ' + fmt(mods.smithAksum) + ' Аксумма в секунду\n' +
+        'Остывание: ' + String(mods.coolSeconds).replace('.', ',') + ' с · штраф за ошибку: ' + mods.lockSeconds + ' с\n' +
+        'Опыт: ×' + xp + ' · ' + dbl);
     }
 
     async function buyTalent(id) {
@@ -490,14 +551,14 @@
       await enqueue(async () => {
         try {
           applyServer(await api('/api/talent', 'POST', { id }));
-          statusEl.textContent = id === 'final' ? 'Плавильня открыта!' : '';
+          statusEl.textContent = id === 'final' ? 'Плавильня открыта!' : id === 'sfinal' ? 'Врата Оазиса открыты! Сад пряностей появится в одном из следующих обновлений.' : '';
         } catch (err) {
           const code = err.data && err.data.error;
           statusEl.textContent =
             code === 'requires' ? 'Сначала нужны предыдущие таланты' :
             code === 'level' ? 'Не хватает уровня' :
             code === 'funds' ? 'Не хватает ресурсов' :
-            code === 'owned' ? 'Уже куплено' : 'Не удалось купить';
+            code === 'owned' ? 'Уже куплено' : code === 'locked_feature' ? 'Плавильня ещё закрыта' : 'Не удалось купить';
           await doSync();
         }
         render();
@@ -563,6 +624,8 @@
         setText($('smBanner'), '');
       }
       setText($('smHint'), hint);
+      setText($('smStreak'), 'Серия без ошибок: ' + sm.streak +
+        (mods.perfectEvery ? ' · каждая ' + mods.perfectEvery + '-я монета ×2' : ''));
 
       const off = lockLeft > 0 || smBusy;
       $('btnCast').disabled = off;
@@ -589,7 +652,7 @@
       const x = r.left + r.width / 2;
       const y = r.top + r.height / 2;
       if (reward.nuggets > 0) floatText(x, y, '+' + reward.nuggets + ' ◆', true);
-      else floatText(x, y, '+' + fmt(reward.aksum), false);
+      else floatText(x, y, '+' + fmt(reward.aksum) + (reward.perfect ? ' ×2!' : ''), false);
     }
 
     async function smeltAction(action) {
@@ -859,6 +922,8 @@
       $('tabSmelter').addEventListener('click', () => showView('smelter'));
       $('tabTree').addEventListener('click', () => showView('tree'));
       $('tabAdmin').addEventListener('click', () => showView('admin'));
+      $('subMine').addEventListener('click', () => setTreeSel('mine'));
+      $('subSmelter').addEventListener('click', () => setTreeSel('smelter'));
       $('btnCast').addEventListener('click', () => smeltAction('cast'));
       $('btnCool').addEventListener('click', () => smeltAction('cool'));
       $('btnPolish').addEventListener('click', () => smeltAction('polish'));

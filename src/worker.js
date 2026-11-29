@@ -1,7 +1,7 @@
 import { checkInitData } from './auth.js';
 import { levelInfo, xpForLevel, applyClicks, refillQueue, minersCost, workersCost, rollWeighted } from '../public/core.js';
 import { CURRENCIES } from '../public/currencies.js';
-import { computeMods, NODE_BY_ID, checkBuy } from '../public/talents.js';
+import { computeMods, NODE_BY_ID, checkBuy, nodeCost } from '../public/talents.js';
 import balance from '../config/balance.json';
 
 const mine = balance.mine;
@@ -42,14 +42,7 @@ function unauthorized(env, reason) {
 
 // Бонусы игрока по купленным талантам (без временной лихорадки).
 function getMods(talents) {
-  return {
-    ...computeMods(talents, mine),
-    // Плавильня: сюда на этапе 7 добавятся таланты плавильни.
-    smithAksum: smelter.smithBaseRate,
-    coinMult: 1,
-    coolSeconds: smelter.coolSeconds,
-    lockSeconds: smelter.lockSeconds,
-  };
+  return computeMods(talents, mine, smelter);
 }
 
 // Бонусы с учётом алмазной лихорадки, если она сейчас идёт.
@@ -139,7 +132,7 @@ function toState(p) {
     talents: parseJsonArray(p.talents), feverUntil: p.fever_until, smelter: p.smelter_unlocked,
     aksum: p.aksum, smiths: p.smiths,
     smStage: p.smelter_stage, smCoin: p.smelter_coin,
-    smReadyAt: p.smelter_ready_at, smLockUntil: p.smelter_lock_until,
+    smReadyAt: p.smelter_ready_at, smLockUntil: p.smelter_lock_until, smStreak: p.smelter_streak,
   };
 }
 
@@ -151,7 +144,7 @@ function view(p, s) {
     nuggets: s.nuggets,
     aksum: s.aksum,
     smiths: s.smiths,
-    smelter: { stage: s.smStage, coin: s.smCoin, readyAt: s.smReadyAt, lockUntil: s.smLockUntil },
+    smelter: { stage: s.smStage, coin: s.smCoin, readyAt: s.smReadyAt, lockUntil: s.smLockUntil, streak: s.smStreak },
     queue: s.queue,
     hits: s.hits,
     miners: s.miners,
@@ -170,7 +163,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
        miners = ?, idle_at = ?,
        talents = ?, fever_until = ?, smelter_unlocked = ?,
        aksum = ?, smiths = ?,
-       smelter_stage = ?, smelter_coin = ?, smelter_ready_at = ?, smelter_lock_until = ?,
+       smelter_stage = ?, smelter_coin = ?, smelter_ready_at = ?, smelter_lock_until = ?, smelter_streak = ?,
        click_tokens = ?, click_tokens_at = ?,
        last_sync_at = ?, version = version + 1
      WHERE telegram_id = ? AND version = ?`
@@ -180,7 +173,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
           s.miners, s.idleAt,
           JSON.stringify(s.talents), s.feverUntil, s.smelter,
           s.aksum, s.smiths,
-          s.smStage, s.smCoin, s.smReadyAt, s.smLockUntil,
+          s.smStage, s.smCoin, s.smReadyAt, s.smLockUntil, s.smStreak,
           tokens, tokensAt,
           Math.floor(nowMs / 1000), p.telegram_id, p.version)
     .run();
@@ -315,10 +308,12 @@ async function handleTalent(request, env) {
   if (!node) return json({ error: 'bad_request' }, 400);
 
   return mutate(env, auth.user, ({ s }) => {
-    const err = checkBuy(node, s.talents, levelInfo(s.xp).level, s.gold, s.nuggets);
+    if (node.tree === 'smelter' && !s.smelter) return { fail: { error: 'locked_feature', status: 403 } };
+    const wallet = { gold: s.gold, aksum: s.aksum, nuggets: s.nuggets };
+    const err = checkBuy(node, s.talents, levelInfo(s.xp).level, wallet);
     if (err) return { fail: { error: err, status: 409 } };
-    if (node.cost.nuggets !== undefined) s.nuggets -= node.cost.nuggets;
-    else s.gold -= node.cost.gold;
+    const { key, need } = nodeCost(node);
+    s[key] -= need;
     s.talents.push(node.id);
     if (node.effect.type === 'unlock') s.smelter = 1;
     return { body: { bought: node.id }, events: [['talent_bought', { id: node.id }]] };
@@ -348,6 +343,7 @@ async function handleSmelter(request, env) {
       s.smStage = 0;
       s.smCoin = -1;
       s.smReadyAt = 0;
+      s.smStreak = 0;
       s.smLockUntil = nowMs + base.lockSeconds * 1000;
       return { body: { violation: true, action } };
     };
@@ -368,8 +364,17 @@ async function handleSmelter(request, env) {
 
     // polish
     if (s.smStage !== 2 || nowMs < s.smReadyAt) return violation();
-    const coin = smelter.coins[s.smCoin];
-    const reward = { coin: coin.id, aksum: 0, nuggets: 0, xp: smelter.xpPerCoin * base.xpMult };
+    s.smStreak += 1;
+    let coin = smelter.coins[s.smCoin];
+    // Королевский чекан: каждая N-я монета подряд без ошибок не ниже 5 Аксуммов.
+    const royal = base.royalEvery > 0 && s.smStreak % base.royalEvery === 0 && !coin.nuggets && coin.nominal < 5;
+    if (royal) coin = smelter.coins.find((c) => c.nominal === 5);
+    // Идеальная серия: каждая N-я монета подряд без ошибок даёт вдвое больше.
+    const perfect = base.perfectEvery > 0 && s.smStreak % base.perfectEvery === 0;
+    const reward = {
+      coin: coin.id, aksum: 0, nuggets: 0, xp: smelter.xpPerCoin * base.xpMult,
+      streak: s.smStreak, perfect: perfect && !coin.nuggets, royal,
+    };
     const events = [];
     if (coin.nuggets) {
       const n = randInt(coin.nuggets[0], coin.nuggets[1]);
@@ -377,7 +382,7 @@ async function handleSmelter(request, env) {
       s.nuggets += reward.nuggets;
       events.push(['nuggets_found', { amount: reward.nuggets, source: 'smelter' }]);
     } else {
-      reward.aksum = coin.nominal * coin.mult * base.coinMult;
+      reward.aksum = coin.nominal * coin.mult * base.coinMult * (perfect ? 2 : 1);
       s.aksum += reward.aksum;
     }
     s.xp += reward.xp;

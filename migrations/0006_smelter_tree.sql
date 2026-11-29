@@ -1,0 +1,1 @@
+ALTER TABLE players ADD COLUMN smelter_streak INTEGER NOT NULL DEFAULT 0;
