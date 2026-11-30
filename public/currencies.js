@@ -8,4 +8,22 @@ export const CURRENCIES = [
   { id: 'level',   name: 'Уровень',   key: null,      int: true,  min: 1, max: MAX_LEVEL, isLevel: true },
   { id: 'nuggets', name: 'Самородки', key: 'nuggets', int: true,  min: 0, max: 1e12 },
   { id: 'aksum',   name: 'Аксумм',    key: 'aksum',   int: false, min: 0, max: 1e15 },
+  { id: 'ivy',     name: 'Плющ',      key: 'ivy',     int: false, min: 0, max: 1e15 },
+  // Пряности лежат массивом s.spices, spiceIndex — номер пряности (0 = Шалфей).
+  { id: 'spice1', name: 'Шалфей',            key: 'spices', spiceIndex: 0, int: true, min: 0, max: 1e12 },
+  { id: 'spice2', name: 'Полынь',            key: 'spices', spiceIndex: 1, int: true, min: 0, max: 1e12 },
+  { id: 'spice3', name: 'Ситник',            key: 'spices', spiceIndex: 2, int: true, min: 0, max: 1e12 },
+  { id: 'spice4', name: 'Ночной цветок',     key: 'spices', spiceIndex: 3, int: true, min: 0, max: 1e12 },
+  { id: 'spice5', name: 'Тёмный нарцисс',    key: 'spices', spiceIndex: 4, int: true, min: 0, max: 1e12 },
+  { id: 'spice6', name: 'Золотой ирис',      key: 'spices', spiceIndex: 5, int: true, min: 0, max: 1e12 },
+  { id: 'spice7', name: 'Кошачий мускус',    key: 'spices', spiceIndex: 6, int: true, min: 0, max: 1e12 },
+  { id: 'spice8', name: 'Ночной сандал',     key: 'spices', spiceIndex: 7, int: true, min: 0, max: 1e12 },
+  { id: 'spice9', name: 'Благовоние Стикса', key: 'spices', spiceIndex: 8, int: true, min: 0, max: 1e12 },
 ];
+
+// Значение валюты в состоянии игрока (s) или в его представлении для клиента.
+export function currencyValue(state, def, levelOf) {
+  if (def.isLevel) return levelOf(state.xp);
+  if (def.spiceIndex !== undefined) return (state.spices || [])[def.spiceIndex] || 0;
+  return state[def.key];
+}

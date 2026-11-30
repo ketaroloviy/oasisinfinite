@@ -1,11 +1,15 @@
 import { checkInitData } from './auth.js';
-import { levelInfo, xpForLevel, applyClicks, refillQueue, minersCost, workersCost, rollWeighted } from '../public/core.js';
-import { CURRENCIES } from '../public/currencies.js';
+import {
+  levelInfo, xpForLevel, applyClicks, refillQueue, minersCost, workersCost, rollWeighted,
+  gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
+} from '../public/core.js';
+import { CURRENCIES, currencyValue } from '../public/currencies.js';
 import { computeMods, NODE_BY_ID, checkBuy, nodeCost } from '../public/talents.js';
 import balance from '../config/balance.json';
 
 const mine = balance.mine;
 const smelter = balance.smelter;
+const garden = balance.garden;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -42,7 +46,7 @@ function unauthorized(env, reason) {
 
 // Бонусы игрока по купленным талантам (без временной лихорадки).
 function getMods(talents) {
-  return computeMods(talents, mine, smelter);
+  return computeMods(talents, mine, smelter, balance.xpBase);
 }
 
 // Бонусы с учётом алмазной лихорадки, если она сейчас идёт.
@@ -56,6 +60,53 @@ function publicMine() {
           minerBaseRate, offlineCapSeconds, feverSeconds, feverMult } = mine;
   return { clicksPerVein, xpPerClick, veins, minerBaseCost, minerGrowth, minerMax,
            minerBaseRate, offlineCapSeconds, feverSeconds, feverMult };
+}
+
+function publicGarden() {
+  return { ...garden };
+}
+
+function parseJsonObject(text) {
+  try {
+    const o = JSON.parse(text || '{}');
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+function gardenUnlocked(s) {
+  return s.talents.includes('sfinal');
+}
+
+// Производные величины сада по уровням улучшений.
+function gardenMods(s) {
+  const grow = growSeconds(garden, s.growLvl);
+  const ivy = harvestIvy(garden, s.yieldLvl);
+  return { growSeconds: grow, ivyPerHarvest: ivy, farmerIvy: ivy / grow, plots: gardenPlots(s.ring) };
+}
+
+// Какая пряность упала: номер от 0 до seeds-1, шансы по весам.
+function rollSpiceTier(seeds) {
+  const w = garden.spiceWeights.slice(0, seeds);
+  const total = w.reduce((a, b) => a + b, 0);
+  let r = rand() * total;
+  for (let i = 0; i < w.length; i++) {
+    if (r < w[i]) return i;
+    r -= w[i];
+  }
+  return 0;
+}
+
+// Раздать total упавших пряностей по открытым культурам (для офлайн-сбора фермеров).
+function spreadSpices(s, total, gain) {
+  const w = garden.spiceWeights.slice(0, s.seeds);
+  const sum = w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < w.length; i++) {
+    const n = Math.floor((total * w[i]) / sum + rand());
+    s.spices[i] += n;
+    gain[i] += n;
+  }
 }
 
 // Админ определяется на сервере по ADMIN_ID (секрет в настройках Cloudflare).
@@ -118,6 +169,12 @@ function parseJsonArray(text) {
   }
 }
 
+function padSpices(a) {
+  const out = a.slice(0, 9).map((x) => Number(x) || 0);
+  while (out.length < 9) out.push(0);
+  return out;
+}
+
 function toState(p) {
   let queue = [];
   try {
@@ -131,6 +188,9 @@ function toState(p) {
     miners: p.miners, idleAt: p.idle_at,
     talents: parseJsonArray(p.talents), feverUntil: p.fever_until, smelter: p.smelter_unlocked,
     aksum: p.aksum, smiths: p.smiths,
+    ivy: p.ivy, spices: padSpices(parseJsonArray(p.spices)), seeds: p.seeds,
+    ring: p.garden_ring, farmers: p.garden_farmers, growLvl: p.garden_growth, yieldLvl: p.garden_yield,
+    gReady: parseJsonObject(p.garden_ready),
     smStage: p.smelter_stage, smCoin: p.smelter_coin,
     smReadyAt: p.smelter_ready_at, smLockUntil: p.smelter_lock_until, smStreak: p.smelter_streak,
   };
@@ -144,6 +204,12 @@ function view(p, s) {
     nuggets: s.nuggets,
     aksum: s.aksum,
     smiths: s.smiths,
+    ivy: s.ivy,
+    spices: s.spices,
+    garden: {
+      unlocked: gardenUnlocked(s), ring: s.ring, farmers: s.farmers,
+      growLvl: s.growLvl, yieldLvl: s.yieldLvl, seeds: s.seeds, ready: s.gReady,
+    },
     smelter: { stage: s.smStage, coin: s.smCoin, readyAt: s.smReadyAt, lockUntil: s.smLockUntil, streak: s.smStreak },
     queue: s.queue,
     hits: s.hits,
@@ -163,6 +229,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
        miners = ?, idle_at = ?,
        talents = ?, fever_until = ?, smelter_unlocked = ?,
        aksum = ?, smiths = ?,
+       ivy = ?, spices = ?, seeds = ?, garden_ring = ?, garden_farmers = ?, garden_growth = ?, garden_yield = ?, garden_ready = ?,
        smelter_stage = ?, smelter_coin = ?, smelter_ready_at = ?, smelter_lock_until = ?, smelter_streak = ?,
        click_tokens = ?, click_tokens_at = ?,
        last_sync_at = ?, version = version + 1
@@ -173,6 +240,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
           s.miners, s.idleAt,
           JSON.stringify(s.talents), s.feverUntil, s.smelter,
           s.aksum, s.smiths,
+          s.ivy, JSON.stringify(s.spices), s.seeds, s.ring, s.farmers, s.growLvl, s.yieldLvl, JSON.stringify(s.gReady),
           s.smStage, s.smCoin, s.smReadyAt, s.smLockUntil, s.smStreak,
           tokens, tokensAt,
           Math.floor(nowMs / 1000), p.telegram_id, p.version)
@@ -193,8 +261,20 @@ function settleIdle(s, base, nowMs) {
   const aksum = s.smiths * base.smithAksum * credited;
   s.gold += gold;
   s.aksum += aksum;
+
+  // Фермеры собирают Плющ и пряности (опыт за них не даётся).
+  let ivy = 0;
+  const spices = new Array(9).fill(0);
+  if (s.farmers > 0 && credited > 0) {
+    const gm = gardenMods(s);
+    const harvests = (s.farmers * credited) / gm.growSeconds;
+    ivy = harvests * gm.ivyPerHarvest;
+    s.ivy += ivy;
+    spreadSpices(s, Math.floor(harvests * garden.spiceChance + rand()), spices);
+  }
+
   s.idleAt = nowMs;
-  return { seconds: raw, credited, gold, aksum, capped: raw > mine.offlineCapSeconds };
+  return { seconds: raw, credited, gold, aksum, ivy, spices, capped: raw > mine.offlineCapSeconds };
 }
 
 // Общий каркас для всех действий: читает игрока, начисляет доход шахтёров,
@@ -213,6 +293,7 @@ async function mutate(env, user, fn, opts = {}) {
     const out = fn({ p, s, mods, base, nowMs }) || {};
     if (out.fail) return json({ error: out.fail.error }, out.fail.status);
     refillQueue(s.queue, mine, rand);
+    for (const k of Object.keys(s.gReady)) if (s.gReady[k] <= nowMs) delete s.gReady[k];
 
     const tokens = out.tokens === undefined ? p.click_tokens : out.tokens;
     const tokensAt = out.tokens === undefined ? p.click_tokens_at : nowMs;
@@ -222,7 +303,7 @@ async function mutate(env, user, fn, opts = {}) {
     for (const [type, payload] of out.events || []) {
       await logEvent(env, user.id, type, payload, nowMs);
     }
-    return json({ ...(out.body || {}), isNew, player: view(p, s), mods: getMods(s.talents), idle, serverTime: nowMs });
+    return json({ ...(out.body || {}), isNew, player: view(p, s), mods: getMods(s.talents), gmods: gardenMods(s), idle, serverTime: nowMs });
   }
   return json({ error: 'busy' }, 409);
 }
@@ -231,7 +312,7 @@ async function mutate(env, user, fn, opts = {}) {
 async function handleState(request, env) {
   const auth = await authUser(request, env);
   if (!auth.user) return unauthorized(env, auth.reason);
-  return mutate(env, auth.user, () => ({ body: { mine: publicMine(), smelter: publicSmelter(), isAdmin: isAdmin(auth.user, env) } }));
+  return mutate(env, auth.user, () => ({ body: { mine: publicMine(), smelter: publicSmelter(), garden: publicGarden(), isAdmin: isAdmin(auth.user, env) } }));
 }
 
 // POST /api/click  { clicks: N }
@@ -484,11 +565,12 @@ async function handleAdminAdjust(request, env) {
     for (const ch of changes) {
       const def = CURRENCIES.find((c) => c.id === ch.field);
       const value = Number(ch.value);
-      const from = def.isLevel ? levelInfo(s.xp).level : s[def.key];
+      const from = currencyValue(s, def, (xp) => levelInfo(xp).level);
       let to = ch.mode === 'set' ? value : from + value;
       if (def.int) to = Math.round(to);
       to = Math.min(def.max, Math.max(def.min, to));
       if (def.isLevel) s.xp = xpForLevel(to);
+      else if (def.spiceIndex !== undefined) s.spices[def.spiceIndex] = to;
       else s[def.key] = to;
       applied.push({ field: def.id, mode: ch.mode, value, from, to });
     }
@@ -497,6 +579,89 @@ async function handleAdminAdjust(request, env) {
       events: applied.length ? [['admin_adjust', { admin: auth.user.id, changes: applied }]] : [],
     };
   }, { create: false });
+}
+
+// POST /api/garden  { action: "harvest" | "farmer" | "upgrade", ... }
+async function handleGarden(request, env) {
+  const auth = await authUser(request, env);
+  if (!auth.user) return unauthorized(env, auth.reason);
+
+  let body = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  const action = body && body.action;
+  if (!['harvest', 'farmer', 'upgrade'].includes(action)) return json({ error: 'bad_request' }, 400);
+
+  return mutate(env, auth.user, ({ s, base, nowMs }) => {
+    if (!gardenUnlocked(s)) return { fail: { error: 'locked_feature', status: 403 } };
+    const plots = gardenPlots(s.ring);
+
+    if (action === 'harvest') {
+      const list = Array.isArray(body.cells) ? body.cells.slice(0, garden.maxHarvestsPerRequest) : [];
+      const gm = gardenMods(s);
+      const growMs = gm.growSeconds * 1000;
+      const tolMs = garden.harvestTolerance * 1000;
+      const seen = new Set();
+      let ok = 0;
+      const spiceGain = new Array(9).fill(0);
+      for (const raw of list) {
+        const i = Number(raw);
+        // ручной сбор: только открытые клетки, за которыми не закреплён фермер
+        if (!Number.isInteger(i) || i < s.farmers || i >= plots || seen.has(i)) continue;
+        seen.add(i);
+        const ready = s.gReady[i] || 0;
+        if (ready > nowMs + tolMs) continue;
+        s.gReady[i] = Math.max(ready, nowMs - tolMs) + growMs;
+        ok++;
+        if (rand() < garden.spiceChance) {
+          const t = rollSpiceTier(s.seeds);
+          s.spices[t] += 1;
+          spiceGain[t] += 1;
+        }
+      }
+      const ivy = ok * gm.ivyPerHarvest;
+      s.ivy += ivy;
+      s.xp += ok * garden.xpPerHarvest * base.xpMult;
+      return { body: { harvested: ok, gained: { ivy, spices: spiceGain } } };
+    }
+
+    if (action === 'farmer') {
+      const count = Math.floor(Number(body.count));
+      if (!Number.isFinite(count) || count < 1 || count > 168) return { fail: { error: 'bad_request', status: 400 } };
+      if (s.farmers + count > plots) return { fail: { error: 'limit', status: 409 } };
+      const cost = farmersCost(garden, s.farmers, count);
+      if (s.ivy < cost) return { fail: { error: 'not_enough_ivy', status: 409 } };
+      s.ivy -= cost;
+      for (let i = s.farmers; i < s.farmers + count; i++) delete s.gReady[i];
+      s.farmers += count;
+      return { body: { hired: count, cost }, events: [['farmers_hired', { count, cost }]] };
+    }
+
+    // upgrade
+    const kind = body.kind;
+    if (kind === 'growth' || kind === 'yield') {
+      const lvl = kind === 'growth' ? s.growLvl : s.yieldLvl;
+      const max = kind === 'growth' ? garden.growMax : garden.yieldMax;
+      if (lvl >= max) return { fail: { error: 'limit', status: 409 } };
+      const cost = upgradeCost(garden, kind, lvl);
+      if (s.ivy < cost) return { fail: { error: 'not_enough_ivy', status: 409 } };
+      s.ivy -= cost;
+      if (kind === 'growth') s.growLvl += 1; else s.yieldLvl += 1;
+      return { body: { upgraded: kind, cost }, events: [['garden_upgrade', { kind, level: lvl + 1, cost }]] };
+    }
+    if (kind === 'ring') {
+      if (s.ring >= garden.ringMax) return { fail: { error: 'limit', status: 409 } };
+      const cost = ringCost(garden, s.ring);
+      if (s.ivy < cost) return { fail: { error: 'not_enough_ivy', status: 409 } };
+      s.ivy -= cost;
+      s.ring += 1;
+      return { body: { upgraded: 'ring', cost }, events: [['garden_upgrade', { kind: 'ring', level: s.ring, cost }]] };
+    }
+    return { fail: { error: 'bad_request', status: 400 } };
+  });
 }
 
 export default {
@@ -508,6 +673,7 @@ export default {
     if (url.pathname === '/api/talent' && request.method === 'POST') return handleTalent(request, env);
     if (url.pathname === '/api/smelter' && request.method === 'POST') return handleSmelter(request, env);
     if (url.pathname === '/api/smith' && request.method === 'POST') return handleSmith(request, env);
+    if (url.pathname === '/api/garden' && request.method === 'POST') return handleGarden(request, env);
     if (url.pathname === '/api/admin/players' && request.method === 'GET') return handleAdminPlayers(request, env);
     if (url.pathname === '/api/admin/adjust' && request.method === 'POST') return handleAdminAdjust(request, env);
     return json({ error: 'not_found' }, 404);

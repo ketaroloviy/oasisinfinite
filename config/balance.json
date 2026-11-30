@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 8,
   "start": {
     "level": 1,
     "xp": 0,
@@ -107,6 +107,55 @@
           9
         ]
       }
+    ]
+  },
+  "xpBase": 1.7,
+  "garden": {
+    "growBase": 10,
+    "growFactor": 0.95,
+    "growMax": 30,
+    "growCostBase": 15,
+    "growCostFactor": 1.35,
+    "yieldBase": 1,
+    "yieldStep": 0.25,
+    "yieldMax": 40,
+    "yieldCostBase": 10,
+    "yieldCostFactor": 1.25,
+    "farmerCostBase": 12,
+    "farmerCostFactor": 1.04,
+    "ringCosts": [
+      120,
+      900,
+      6000,
+      40000,
+      250000
+    ],
+    "ringMax": 6,
+    "spiceChance": 0.03,
+    "spiceWeights": [
+      100,
+      60,
+      35,
+      20,
+      12,
+      7,
+      4,
+      2,
+      1
+    ],
+    "xpPerHarvest": 1,
+    "harvestTolerance": 1.5,
+    "maxHarvestsPerRequest": 40,
+    "spices": [
+      "Шалфей",
+      "Полынь",
+      "Ситник",
+      "Ночной цветок",
+      "Тёмный нарцисс",
+      "Золотой ирис",
+      "Кошачий мускус",
+      "Ночной сандал",
+      "Благовоние Стикса"
     ]
   }
 }

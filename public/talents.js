@@ -259,7 +259,7 @@ export function checkBuy(node, owned, level, wallet) {
 }
 
 // Итоговые бонусы игрока по списку купленных нодов.
-export function computeMods(owned, mine, smelter) {
+export function computeMods(owned, mine, smelter, xpBase = 1) {
   let clickBonus = 0, clickMult = 1, minerSpeed = 0, goldMult = 1, xpBonus = 0, doubleNugget = 0;
   let coinBonus = 0, coinMult = 1, smithSpeed = 0, smithMult = 1, aksumMult = 1;
   let lockSeconds = smelter.lockSeconds, coolSeconds = smelter.coolSeconds;
@@ -289,7 +289,7 @@ export function computeMods(owned, mine, smelter) {
   return {
     clickGold: mine.baseClickGold * (1 + clickBonus) * clickMult * goldMult,
     minerGold: mine.minerBaseRate * (1 + minerSpeed) * goldMult,
-    xpMult: 1 + xpBonus,
+    xpMult: xpBase * (1 + xpBonus), // xpBase: общий множитель опыта из баланса
     doubleNugget,
     fever,
     coinMult: (1 + coinBonus) * coinMult * aksumMult,

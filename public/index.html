@@ -27,10 +27,11 @@
     .bar > div { height: 100%; width: 0%; background: var(--gold); transition: width .2s; }
     .xp { font-size: 12px; opacity: .7; min-width: 64px; text-align: right; }
     .res { display: flex; gap: 10px; margin-top: 12px; }
-    .chip { flex: 1; background: var(--card); border-radius: 14px; padding: 10px 12px; }
+    .chip { background: var(--card); border-radius: 14px; }
+    .chip small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chip small { display: block; opacity: .7; font-size: 12px; }
     .chip b { font-size: 22px; }
-    .chip .gps { font-size: 12px; opacity: .8; margin-left: 4px; }
+    .chip .gps { display: none; } /* скорость дохода показана на вкладках активностей */
     .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
     .vname { font-size: 18px; font-weight: 600; min-height: 24px; }
     .rock {
@@ -119,7 +120,34 @@
     .lockedBox[hidden] { display: none; }
     .chip[hidden] { display: none; }
     .tab[hidden] { display: none; }
-    .tab { font-size: 13px; padding: 11px 4px; }
+    .nav { overflow-x: auto; }
+    .tab { flex: 1 0 auto; font-size: 13px; padding: 11px 8px; }
+    .res { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+    .chip { padding: 8px 10px; min-width: 0; }
+    .chip b { font-size: 19px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gridWrap { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+    #gGrid { display: grid; width: min(100%, 360px); aspect-ratio: 1; gap: 2px; }
+    .gcell {
+      --p: 0%; position: relative; border-radius: 22%; background: #7a5a3a; cursor: default;
+      background-image: linear-gradient(to top, #5c9a4a var(--p), transparent var(--p));
+    }
+    .gcell.ripe { background: #6dc24f; cursor: pointer; box-shadow: 0 0 6px rgba(109,194,79,.9); }
+    .gcell.farm { background: #3f7d3a; }
+    .gcell.farm::after { content: ""; position: absolute; inset: 32%; border-radius: 50%; background: #d9a21b; opacity: .85; }
+    .gcell.fountain { background: radial-gradient(circle at 40% 35%, #bfeaff, #3b92d6); cursor: pointer; box-shadow: 0 0 10px rgba(59,146,214,.8); }
+    #gHint { font-size: 13px; opacity: .8; text-align: center; padding: 0 8px; }
+    .float.ivy { color: #5fbf4a; }
+    .sheetCard { max-height: 82vh; overflow-y: auto; text-align: left; }
+    .sheetCard h3 { text-align: center; }
+    .gBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .gBtns .btn { padding: 18px 8px; font-size: 16px; }
+    .urow { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+    .urow .t { font-weight: 700; }
+    .urow .d { font-size: 13px; opacity: .8; margin: 2px 0 8px; }
+    .urow .row { gap: 6px; }
+    .spiceRow { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid rgba(127,127,127,.2); }
+    .spiceRow.off { opacity: .4; }
+    .backBtn { margin-top: 10px; width: 100%; }
     input { -webkit-user-select: text; user-select: text; }
     .adminBox { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-bottom: 6px; }
     #admSearch { width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--card); color: inherit; font-size: 15px; }
@@ -158,6 +186,7 @@
     <div class="res">
       <div class="chip"><small>Золото <span class="gps" id="gps"></span></small><b id="gold">0</b></div>
       <div class="chip" id="aksumChip" hidden><small>Аксумм <span class="gps" id="aps"></span></small><b id="aksum">0</b></div>
+      <div class="chip" id="ivyChip" hidden><small>Плющ <span class="gps" id="ips"></span></small><b id="ivy">0</b></div>
       <div class="chip"><small>Самородки</small><b id="nuggets">0</b></div>
     </div>
     <div class="view" id="viewMine">
@@ -209,6 +238,13 @@
         <div id="admFields"></div>
       </div>
     </div>
+    <div class="view" id="viewGarden" hidden>
+      <div class="lockedBox" id="gLocked">Сад закрыт.<br>Купи талант «Врата Оазиса» в древе плавильни.</div>
+      <div class="gridWrap" id="gMain" hidden>
+        <div id="gGrid"></div>
+        <div id="gHint">Нажимай на созревшие клетки. Фонтан в центре открывает меню сада.</div>
+      </div>
+    </div>
     <div class="view" id="viewTree" hidden>
       <div class="subtabs">
         <button class="sub on" id="subMine">Рудник</button>
@@ -220,8 +256,17 @@
     <div class="nav">
       <button class="tab on" id="tabMine">Рудник</button>
       <button class="tab" id="tabSmelter">Плавильня</button>
+      <button class="tab" id="tabGarden">Сад</button>
       <button class="tab" id="tabTree">Древо</button>
       <button class="tab" id="tabAdmin" hidden>Админ</button>
+    </div>
+  </div>
+
+  <div class="modal" id="gSheet" hidden>
+    <div class="card sheetCard">
+      <h3 id="gSheetTitle">Сад пряностей</h3>
+      <div id="gSheetBody"></div>
+      <button class="btn backBtn" id="gSheetBack">Закрыть</button>
     </div>
   </div>
 
@@ -234,9 +279,12 @@
   </div>
 
   <script type="module">
-    import { levelInfo, applyClicks, minerPrice, minersCost, workerPrice, workersCost } from './core.js';
+    import {
+      levelInfo, applyClicks, minerPrice, minersCost, workerPrice, workersCost,
+      gardenCells, gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
+    } from './core.js';
     import { NODES, BRANCH_INFO, NODE_BY_ID, checkBuy, nodeCost } from './talents.js';
-    import { CURRENCIES } from './currencies.js';
+    import { CURRENCIES, currencyValue } from './currencies.js';
 
     const tg = window.Telegram && window.Telegram.WebApp;
     const $ = (id) => document.getElementById(id);
@@ -258,6 +306,16 @@
     let lastTap = 0;
     let smelterCfg = null; // настройки плавильни с сервера
     let smBusy = false;
+    let gardenCfg = null;   // настройки сада с сервера
+    let gm = null;          // производные величины сада (время роста, Плющ за сбор)
+    let readyLocal = {};    // когда созреет каждая ручная клетка (время сервера, мс)
+    let gQueue = [];        // клетки, собранные локально, но ещё не отправленные
+    let gInflight = [];     // клетки, отправленные и ждущие ответа
+    let gBuiltRing = 0;
+    let gridEls = {};       // индекс клетки -> элемент
+    const GCELLS = gardenCells();
+    let sheetMode = null;   // 'menu' | 'irr' | 'harv' | 'seeds' | 'herb' | null
+    let sheetEls = {};
     let isAdmin = false;   // сервер сообщает, админ ли ты
     let admTarget = null;  // null = я, иначе id другого игрока
     let admView = null;    // состояние выбранного другого игрока
@@ -304,6 +362,13 @@
       return (Math.round(n * digits) / digits).toString().replace('.', ',');
     }
 
+    // Для узких плашек ресурсов: большие числа сокращаем.
+    function fmtC(n) {
+      if (n >= 1e9) return (Math.floor(n / 1e7) / 100).toString().replace('.', ',') + ' млрд';
+      if (n >= 1e6) return (Math.floor(n / 1e4) / 100).toString().replace('.', ',') + ' млн';
+      return fmt(n);
+    }
+
     function fmtDuration(sec) {
       const h = Math.floor(sec / 3600);
       const m = Math.floor((sec % 3600) / 60);
@@ -318,6 +383,10 @@
       if (data.mine) mine = data.mine;
       if (data.smelter) smelterCfg = data.smelter;
       if (data.isAdmin !== undefined) isAdmin = !!data.isAdmin;
+      if (data.garden) gardenCfg = data.garden;
+      if (data.gmods) gm = data.gmods;
+      readyLocal = { ...(S.garden ? S.garden.ready : {}) };
+      reapplyPendingHarvests();
       syncAt = performance.now();
       if (data.serverTime) clockOffset = data.serverTime - Date.now();
       if (data.idle) maybeShowIdle(data.idle);
@@ -335,10 +404,15 @@
     }
 
     function maybeShowIdle(idle) {
-      if (idle.seconds < 60 || (!(idle.gold > 0) && !(idle.aksum > 0)) || !$('modal').hidden) return;
+      const hasAny = idle.gold > 0 || idle.aksum > 0 || idle.ivy > 0;
+      if (idle.seconds < 60 || !hasAny || !$('modal').hidden) return;
       const parts = [];
       if (idle.gold > 0) parts.push('шахтёры принесли ' + fmt(idle.gold) + ' золота');
       if (idle.aksum > 0) parts.push('кузнецы выплавили ' + fmt(idle.aksum) + ' Аксуммов');
+      if (idle.ivy > 0) {
+        const sp = (idle.spices || []).reduce((a, b) => a + b, 0);
+        parts.push('фермеры собрали ' + fmt(idle.ivy) + ' Плюща' + (sp > 0 ? ' и ' + sp + ' пряностей' : ''));
+      }
       let text = 'Пока тебя не было ' + fmtDuration(idle.credited) + ': ' + parts.join(', ') + '.';
       if (idle.capped) {
         text += '<br><span class="note">Тебя не было дольше ' + fmtDuration(mine.offlineCapSeconds) +
@@ -352,13 +426,18 @@
     // и золото, которое шахтёры принесли с момента последней синхронизации.
     function display() {
       const d = { gold: S.gold, xp: S.xp, nuggets: S.nuggets, queue: S.queue.slice(), hits: S.hits, miners: S.miners,
-                  aksum: S.aksum, smiths: S.smiths };
+                  aksum: S.aksum, smiths: S.smiths, ivy: S.ivy, farmers: S.garden.farmers };
       const em = effMods();
       const pending = inflight + unsent;
       if (pending) applyClicks(d, pending, mine, em, () => 0);
       const sec = Math.min(120, (performance.now() - syncAt) / 1000);
       d.gold += S.miners * em.minerGold * sec;
       d.aksum += S.smiths * mods.smithAksum * sec;
+      if (gm && S.garden.unlocked) {
+        const pendingHarvests = gQueue.length + gInflight.length;
+        d.ivy += pendingHarvests * gm.ivyPerHarvest + S.garden.farmers * gm.farmerIvy * sec;
+        d.xp += pendingHarvests * gardenCfg.xpPerHarvest * mods.xpMult;
+      }
       return d;
     }
 
@@ -376,7 +455,7 @@
       $('level').textContent = 'Ур. ' + li.level;
       $('xpbar').style.width = Math.min(100, (li.into / li.need) * 100) + '%';
       $('xptext').textContent = Math.floor(li.into) + ' / ' + li.need;
-      $('gold').textContent = fmt(d.gold);
+      $('gold').textContent = fmtC(d.gold);
       $('nuggets').textContent = d.nuggets;
 
       const em = effMods();
@@ -409,13 +488,22 @@
       const unlocked = !!S.smelterUnlocked;
       $('aksumChip').hidden = !unlocked;
       if (unlocked) {
-        $('aksum').textContent = fmt(d.aksum);
+        $('aksum').textContent = fmtC(d.aksum);
         const aps = d.smiths * mods.smithAksum;
         $('aps').textContent = aps > 0 ? '+' + fmt(aps) + '/с' : '';
+      }
+      const gUnlocked = !!S.garden.unlocked;
+      $('ivyChip').hidden = !gUnlocked;
+      if (gUnlocked && gm) {
+        $('ivy').textContent = fmtC(d.ivy);
+        const ips = S.garden.farmers * gm.farmerIvy;
+        $('ips').textContent = ips > 0 ? '+' + fmt(ips) + '/с' : '';
       }
       $('tabAdmin').hidden = !isAdmin;
       if (view === 'tree') updateTree(d);
       else if (view === 'smelter') updateSmelter(d);
+      else if (view === 'garden') updateGarden(d);
+      if (sheetMode) updateSheet(d);
       else if (view === 'admin') updateAdmin();
     }
 
@@ -569,11 +657,13 @@
       view = name;
       $('viewMine').hidden = name !== 'mine';
       $('viewSmelter').hidden = name !== 'smelter';
+      $('viewGarden').hidden = name !== 'garden';
       $('viewAdmin').hidden = name !== 'admin';
       $('viewTree').hidden = name !== 'tree';
       $('tabMine').classList.toggle('on', name === 'mine');
       $('tabSmelter').classList.toggle('on', name === 'smelter');
       $('tabTree').classList.toggle('on', name === 'tree');
+      $('tabGarden').classList.toggle('on', name === 'garden');
       $('tabAdmin').classList.toggle('on', name === 'admin');
       if (name === 'tree' && !treeBuilt) buildTree();
       if (name === 'admin' && isAdmin) {
@@ -715,7 +805,7 @@
         const el = document.querySelector('.admRow[data-id="' + c.id + '"] .admVal');
         if (!el) continue;
         let text = '—';
-        if (src) text = c.isLevel ? String(levelInfo(src.xp).level) : fmtExact(src[c.key]);
+        if (src) text = fmtExact(currencyValue(src, c, (xp) => levelInfo(xp).level));
         setText(el, text);
       }
     }
@@ -820,9 +910,267 @@
       render();
     }
 
-    function floatText(x, y, text, dia) {
+
+    // ---------- сад пряностей ----------
+    function nowSrv() { return Date.now() + clockOffset; }
+
+    function applyLocalHarvest(i) {
+      const growMs = gm.growSeconds * 1000;
+      const tol = gardenCfg.harvestTolerance * 1000;
+      readyLocal[i] = Math.max(readyLocal[i] || 0, nowSrv() - tol) + growMs;
+    }
+
+    function reapplyPendingHarvests() {
+      if (!gm || !gardenCfg) return;
+      for (const i of gQueue) applyLocalHarvest(i);
+    }
+
+    function buildGrid() {
+      const ring = S.garden.ring;
+      const size = 2 * ring + 1;
+      const grid = $('gGrid');
+      grid.innerHTML = '';
+      grid.style.gridTemplateColumns = 'repeat(' + size + ', 1fr)';
+      gridEls = {};
+      const byPos = {};
+      for (const c of GCELLS) byPos[c.x + ',' + c.y] = c;
+      for (let y = -ring; y <= ring; y++) {
+        for (let x = -ring; x <= ring; x++) {
+          const el = document.createElement('div');
+          if (x === 0 && y === 0) {
+            el.className = 'gcell fountain';
+            el.dataset.fountain = '1';
+          } else {
+            const c = byPos[x + ',' + y];
+            el.className = 'gcell';
+            el.dataset.i = String(c.i);
+            gridEls[c.i] = el;
+          }
+          grid.appendChild(el);
+        }
+      }
+      gBuiltRing = ring;
+    }
+
+    function updateGarden(d) {
+      const open = !!S.garden.unlocked;
+      $('gLocked').hidden = open;
+      $('gMain').hidden = !open;
+      if (!open || !gm) return;
+      if (gBuiltRing !== S.garden.ring) buildGrid();
+      const now = nowSrv();
+      const growMs = gm.growSeconds * 1000;
+      const plots = gardenPlots(S.garden.ring);
+      for (let i = 0; i < plots; i++) {
+        const el = gridEls[i];
+        if (!el) continue;
+        let cls = 'gcell';
+        let p = 0;
+        if (i < S.garden.farmers) cls += ' farm';
+        else {
+          const left = (readyLocal[i] || 0) - now;
+          if (left <= 0) cls += ' ripe';
+          else p = Math.max(0, Math.min(100, (1 - left / growMs) * 100));
+        }
+        if (el.className !== cls) el.className = cls;
+        const ps = Math.round(p) + '%';
+        if (el.style.getPropertyValue('--p') !== ps) el.style.setProperty('--p', ps);
+      }
+    }
+
+    function onGardenTap(e) {
+      if (!S || !gm || !S.garden.unlocked) return;
+      const el = e.target.closest('.gcell');
+      if (!el) return;
+      if (el.dataset.fountain) { openSheet('menu'); return; }
+      const i = Number(el.dataset.i);
+      if (i < S.garden.farmers) return;
+      if ((readyLocal[i] || 0) > nowSrv() + gardenCfg.harvestTolerance * 1000) return;
+      gQueue.push(i);
+      applyLocalHarvest(i);
+      floatText(e.clientX, e.clientY - 20, '+' + fmt(gm.ivyPerHarvest), false, 'ivy');
+      if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+      render();
+      if (gQueue.length >= 20) flush();
+    }
+
+    async function doGardenFlush(keepalive) {
+      if (!gQueue.length || !S) return;
+      gInflight = gQueue;
+      gQueue = [];
+      try {
+        const data = await api('/api/garden', 'POST', { action: 'harvest', cells: gInflight }, keepalive);
+        gInflight = [];
+        applyServer(data);
+        if (data.gained && data.gained.spices.some((n) => n > 0)) {
+          const names = [];
+          data.gained.spices.forEach((n, t) => { if (n > 0) names.push(gardenCfg.spices[t] + ' ×' + n); });
+          statusEl.textContent = 'Выпала пряность: ' + names.join(', ');
+        } else {
+          statusEl.textContent = '';
+        }
+      } catch (err) {
+        gQueue = gInflight.concat(gQueue);
+        gInflight = [];
+        statusEl.textContent = 'Нет связи, пробую снова...';
+      }
+      render();
+    }
+
+    async function gardenAction(payload, okText) {
+      await flush();
+      await enqueue(async () => {
+        try {
+          applyServer(await api('/api/garden', 'POST', payload));
+          statusEl.textContent = okText || '';
+        } catch (err) {
+          const code = err.data && err.data.error;
+          statusEl.textContent =
+            code === 'not_enough_ivy' ? 'Не хватает Плюща' :
+            code === 'limit' ? 'Больше улучшить нельзя' :
+            code === 'locked_feature' ? 'Сад ещё закрыт' : 'Не удалось выполнить';
+          await doSync();
+        }
+        render();
+      });
+    }
+
+    // ----- меню сада (окно по клику на фонтан) -----
+    const SHEET_TITLES = { menu: 'Сад пряностей', irr: 'Орошение', harv: 'Урожай', seeds: 'Семена', herb: 'Гербарий' };
+
+    function openSheet(mode) {
+      sheetMode = mode;
+      sheetEls = {};
+      $('gSheetTitle').textContent = SHEET_TITLES[mode];
+      $('gSheetBack').textContent = mode === 'menu' ? 'Закрыть' : 'Назад';
+      const body = $('gSheetBody');
+      body.innerHTML = '';
+      if (mode === 'menu') {
+        const wrap = document.createElement('div');
+        wrap.className = 'gBtns';
+        for (const [id, label] of [['irr', 'Орошение'], ['harv', 'Урожай'], ['seeds', 'Семена'], ['herb', 'Гербарий']]) {
+          const b = document.createElement('button');
+          b.className = 'btn';
+          b.textContent = label;
+          b.addEventListener('click', () => openSheet(id));
+          wrap.appendChild(b);
+        }
+        body.appendChild(wrap);
+      } else if (mode === 'irr') {
+        const rows = [
+          ['growth', 'Скорость роста'], ['yield', 'Урожайность'], ['farmers', 'Фермеры'], ['ring', 'Расширение поля'],
+        ];
+        for (const [id, title] of rows) {
+          const row = document.createElement('div');
+          row.className = 'urow';
+          row.innerHTML = '<div class="t"></div><div class="d"></div><div class="row"></div>';
+          row.querySelector('.t').textContent = title;
+          const btnRow = row.querySelector('.row');
+          const mk = (key, handler) => {
+            const b = document.createElement('button');
+            b.className = 'btn small';
+            b.style.flex = '1';
+            b.addEventListener('click', handler);
+            btnRow.appendChild(b);
+            sheetEls[id + key] = b;
+          };
+          if (id === 'growth') mk('', () => gardenAction({ action: 'upgrade', kind: 'growth' }));
+          if (id === 'yield') mk('', () => gardenAction({ action: 'upgrade', kind: 'yield' }));
+          if (id === 'ring') mk('', () => gardenAction({ action: 'upgrade', kind: 'ring' }));
+          if (id === 'farmers') {
+            mk('1', () => gardenAction({ action: 'farmer', count: 1 }));
+            mk('N', () => {
+              const c = maxFarmers(display());
+              if (c >= 2) gardenAction({ action: 'farmer', count: c });
+            });
+          }
+          sheetEls[id + 'D'] = row.querySelector('.d');
+          body.appendChild(row);
+        }
+      } else if (mode === 'harv') {
+        const ivyRow = document.createElement('div');
+        ivyRow.className = 'spiceRow';
+        ivyRow.innerHTML = '<b>Плющ</b><span id="hvIvy"></span>';
+        body.appendChild(ivyRow);
+        gardenCfg.spices.forEach((name, t) => {
+          const row = document.createElement('div');
+          row.className = 'spiceRow';
+          row.innerHTML = '<span></span><b></b>';
+          row.children[0].textContent = (t + 1) + '. ' + name;
+          body.appendChild(row);
+          sheetEls['sp' + t] = row;
+        });
+      } else {
+        const p = document.createElement('p');
+        p.textContent = mode === 'seeds'
+          ? 'Здесь будут открываться новые культуры. Пока открыт только Шалфей. Скоро.'
+          : 'Здесь будут редкие предметы коллекции. Скоро.';
+        body.appendChild(p);
+      }
+      $('gSheet').hidden = false;
+      updateSheet(display());
+    }
+
+    function maxFarmers(d) {
+      const room = gardenPlots(S.garden.ring) - S.garden.farmers;
+      let c = 0;
+      while (c < room && farmersCost(gardenCfg, S.garden.farmers, c + 1) <= d.ivy) c++;
+      return c;
+    }
+
+    function updateSheet(d) {
+      if (!sheetMode || !S || !gm) return;
+      const g = S.garden;
+      if (sheetMode === 'irr') {
+        const gl = g.growLvl, yl = g.yieldLvl;
+        setText(sheetEls.growthD, 'Ур. ' + gl + ' / ' + gardenCfg.growMax + ' · созревание ' + fmt(gm.growSeconds) + ' с');
+        const gMax = gl >= gardenCfg.growMax;
+        const gCost = upgradeCost(gardenCfg, 'growth', gl);
+        setText(sheetEls.growth, gMax ? 'Максимум' : 'Улучшить · ' + fmt(gCost));
+        sheetEls.growth.disabled = gMax || d.ivy < gCost;
+
+        setText(sheetEls.yieldD, 'Ур. ' + yl + ' / ' + gardenCfg.yieldMax + ' · ' + fmt(gm.ivyPerHarvest) + ' Плюща за сбор');
+        const yMax = yl >= gardenCfg.yieldMax;
+        const yCost = upgradeCost(gardenCfg, 'yield', yl);
+        setText(sheetEls.yield, yMax ? 'Максимум' : 'Улучшить · ' + fmt(yCost));
+        sheetEls.yield.disabled = yMax || d.ivy < yCost;
+
+        const plots = gardenPlots(g.ring);
+        setText(sheetEls.farmersD, g.farmers + ' / ' + plots + ' · ' + fmt(g.farmers * gm.farmerIvy) + ' Плюща в секунду');
+        const fFull = g.farmers >= plots;
+        const fPrice = farmerPrice(gardenCfg, g.farmers);
+        setText(sheetEls.farmers1, fFull ? 'Все клетки заняты' : 'Нанять · ' + fmt(fPrice));
+        sheetEls.farmers1.disabled = fFull || d.ivy < fPrice;
+        const c = maxFarmers(d);
+        setText(sheetEls.farmersN, c >= 2 ? 'Нанять ×' + c + ' · ' + fmt(farmersCost(gardenCfg, g.farmers, c)) : 'Нанять несколько');
+        sheetEls.farmersN.disabled = c < 2;
+
+        const size = 2 * g.ring + 1;
+        const rMax = g.ring >= gardenCfg.ringMax;
+        const rCost = rMax ? 0 : ringCost(gardenCfg, g.ring);
+        setText(sheetEls.ringD, 'Сейчас ' + size + '×' + size + (rMax ? '' : ', дальше ' + (size + 2) + '×' + (size + 2)) + ' · клеток: ' + plots);
+        setText(sheetEls.ring, rMax ? 'Всё поле открыто' : 'Открыть · ' + fmt(rCost));
+        sheetEls.ring.disabled = rMax || d.ivy < rCost;
+      } else if (sheetMode === 'harv') {
+        const hv = document.getElementById('hvIvy');
+        if (hv) setText(hv, fmt(d.ivy));
+        gardenCfg.spices.forEach((name, t) => {
+          const row = sheetEls['sp' + t];
+          const open = t < g.seeds;
+          row.className = 'spiceRow' + (open ? '' : ' off');
+          setText(row.children[1], open ? String(S.spices[t]) : 'закрыто');
+        });
+      }
+    }
+
+    function closeSheetStep() {
+      if (sheetMode && sheetMode !== 'menu') openSheet('menu');
+      else { sheetMode = null; $('gSheet').hidden = true; }
+    }
+
+    function floatText(x, y, text, dia, extra) {
       const el = document.createElement('div');
-      el.className = 'float' + (dia ? ' dia' : '');
+      el.className = 'float' + (dia ? ' dia' : '') + (extra ? ' ' + extra : '');
       el.textContent = text;
       el.style.left = x + 'px';
       el.style.top = y + 'px';
@@ -864,7 +1212,7 @@
       }
       render();
     }
-    const flush = (keepalive) => enqueue(() => doFlush(keepalive));
+    const flush = (keepalive) => enqueue(async () => { await doFlush(keepalive); await doGardenFlush(keepalive); });
 
     // Редкая синхронизация, чтобы подтянуть доход шахтёров и поправить расхождения.
     async function doSync() {
@@ -922,6 +1270,9 @@
       $('tabSmelter').addEventListener('click', () => showView('smelter'));
       $('tabTree').addEventListener('click', () => showView('tree'));
       $('tabAdmin').addEventListener('click', () => showView('admin'));
+      $('tabGarden').addEventListener('click', () => showView('garden'));
+      $('gGrid').addEventListener('pointerdown', onGardenTap);
+      $('gSheetBack').addEventListener('click', closeSheetStep);
       $('subMine').addEventListener('click', () => setTreeSel('mine'));
       $('subSmelter').addEventListener('click', () => setTreeSel('smelter'));
       $('btnCast').addEventListener('click', () => smeltAction('cast'));

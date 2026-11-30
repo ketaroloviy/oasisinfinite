@@ -102,3 +102,54 @@ export function xpForLevel(level) {
   for (let l = 1; l < level; l++) total += xpToNext(l);
   return total;
 }
+
+// ---------- Сад пряностей ----------
+
+// Все 168 клеток поля 13×13 (без фонтана в центре), по кольцам от центра и по часовой стрелке.
+// Индекс клетки (i) одинаков на сервере и в клиенте. Открытое кольцо r занимает первые (2r+1)²−1 клеток.
+export function gardenCells() {
+  const cells = [];
+  for (let y = -6; y <= 6; y++) {
+    for (let x = -6; x <= 6; x++) {
+      if (x === 0 && y === 0) continue;
+      const a = Math.atan2(x, -y); // от верхней точки по часовой стрелке
+      cells.push({ x, y, ring: Math.max(Math.abs(x), Math.abs(y)), a: a < 0 ? a + 2 * Math.PI : a });
+    }
+  }
+  cells.sort((p, q) => p.ring - q.ring || p.a - q.a);
+  return cells.map((c, i) => ({ i, x: c.x, y: c.y, ring: c.ring }));
+}
+
+export function gardenPlots(ring) {
+  return (2 * ring + 1) * (2 * ring + 1) - 1;
+}
+
+export function growSeconds(g, lvl) {
+  return g.growBase * Math.pow(g.growFactor, lvl);
+}
+
+// Сколько Плюща даёт один сбор.
+export function harvestIvy(g, lvl) {
+  return g.yieldBase * (1 + g.yieldStep * lvl);
+}
+
+export function farmerPrice(g, owned) {
+  return Math.round(g.farmerCostBase * Math.pow(g.farmerCostFactor, owned));
+}
+
+export function farmersCost(g, owned, count) {
+  let total = 0;
+  for (let i = 0; i < count; i++) total += farmerPrice(g, owned + i);
+  return total;
+}
+
+// Цена следующего уровня улучшения: kind = "growth" | "yield".
+export function upgradeCost(g, kind, lvl) {
+  if (kind === 'growth') return Math.round(g.growCostBase * Math.pow(g.growCostFactor, lvl));
+  return Math.round(g.yieldCostBase * Math.pow(g.yieldCostFactor, lvl));
+}
+
+// Цена открытия следующего кольца поля (ring — сколько колец открыто сейчас).
+export function ringCost(g, ring) {
+  return g.ringCosts[ring - 1];
+}
