@@ -173,3 +173,54 @@ export function spiceShares(g, seeds) {
   const sum = w.reduce((a, b) => a + b, 0);
   return g.spiceWeights.map((x, i) => (i < seeds ? x / sum : 0));
 }
+
+// ---------- Гербарий ----------
+// У каждой пряности 3 предмета. Найденные предметы хранятся маской из 3 бит:
+// бит 0 = редкий, бит 1 = эпический, бит 2 = легендарный.
+
+export function herbCount(mask) {
+  return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
+}
+
+// Суммарный шанс удвоить количество этой пряности.
+export function herbBonus(h, mask) {
+  let sum = 0;
+  for (let i = 0; i < 3; i++) if ((mask >> i) & 1) sum += h.bonuses[i];
+  return sum;
+}
+
+// Шансы найти каждый предмет на одну выпавшую пряность. Общий шанс сохраняется,
+// пока найдены не все три, и делится между ненайденными пропорционально базовым шансам.
+export function herbChances(h, mask) {
+  const total = h.chances.reduce((a, b) => a + b, 0);
+  let left = 0;
+  for (let i = 0; i < 3; i++) if (!((mask >> i) & 1)) left += h.chances[i];
+  if (left <= 0) return [0, 0, 0];
+  return h.chances.map((c, i) => (((mask >> i) & 1) ? 0 : (total * c) / left));
+}
+
+// Пачка из n выпавших пряностей одного вида: какие предметы гербария нашлись.
+// Возвращает новую маску и список найденных редкостей (0, 1, 2).
+export function findHerbarium(h, mask, n, rand) {
+  const found = [];
+  const total = h.chances.reduce((a, b) => a + b, 0);
+  let remaining = n;
+  while (remaining > 0 && mask !== 7) {
+    // сколько выпадений пройдёт впустую до следующей находки
+    const gap = Math.floor(Math.log1p(-rand()) / Math.log1p(-total));
+    if (gap >= remaining) break;
+    remaining -= gap + 1;
+    const ch = herbChances(h, mask);
+    let r = rand() * total;
+    let pick = -1;
+    for (let i = 0; i < 3; i++) {
+      if (ch[i] <= 0) continue;
+      if (r < ch[i]) { pick = i; break; }
+      r -= ch[i];
+    }
+    if (pick < 0) pick = ch.findIndex((c) => c > 0);
+    mask |= 1 << pick;
+    found.push(pick);
+  }
+  return { mask, found };
+}

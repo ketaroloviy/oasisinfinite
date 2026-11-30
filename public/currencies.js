@@ -1,6 +1,6 @@
 // Список валют игры. Админ-панель строится из этого списка.
 // Новая валюта: добавь сюда одну строку (key = поле в состоянии игрока на сервере).
-import { MAX_LEVEL } from './core.js';
+import { MAX_LEVEL, herbCount } from './core.js';
 
 export const CURRENCIES = [
   { id: 'gold',    name: 'Золото',    key: 'gold',    int: false, min: 0, max: 1e15 },
@@ -20,11 +20,22 @@ export const CURRENCIES = [
   { id: 'spice7', name: 'Кошачий мускус',    key: 'spices', spiceIndex: 6, int: true, min: 0, max: 1e12 },
   { id: 'spice8', name: 'Ночной сандал',     key: 'spices', spiceIndex: 7, int: true, min: 0, max: 1e12 },
   { id: 'spice9', name: 'Благовоние Стикса', key: 'spices', spiceIndex: 8, int: true, min: 0, max: 1e12 },
+  // Гербарий: число найденных предметов у пряности (0–3). «Задать N» выдаёт первые N по редкости.
+  { id: 'herb1', name: 'Гербарий: Шалфей', key: 'herbarium', herbIndex: 0, int: true, min: 0, max: 3 },
+  { id: 'herb2', name: 'Гербарий: Полынь', key: 'herbarium', herbIndex: 1, int: true, min: 0, max: 3 },
+  { id: 'herb3', name: 'Гербарий: Ситник', key: 'herbarium', herbIndex: 2, int: true, min: 0, max: 3 },
+  { id: 'herb4', name: 'Гербарий: Ночной цветок', key: 'herbarium', herbIndex: 3, int: true, min: 0, max: 3 },
+  { id: 'herb5', name: 'Гербарий: Тёмный нарцисс', key: 'herbarium', herbIndex: 4, int: true, min: 0, max: 3 },
+  { id: 'herb6', name: 'Гербарий: Золотой ирис', key: 'herbarium', herbIndex: 5, int: true, min: 0, max: 3 },
+  { id: 'herb7', name: 'Гербарий: Кошачий мускус', key: 'herbarium', herbIndex: 6, int: true, min: 0, max: 3 },
+  { id: 'herb8', name: 'Гербарий: Ночной сандал', key: 'herbarium', herbIndex: 7, int: true, min: 0, max: 3 },
+  { id: 'herb9', name: 'Гербарий: Благовоние Стикса', key: 'herbarium', herbIndex: 8, int: true, min: 0, max: 3 },
 ];
 
 // Значение валюты в состоянии игрока (s) или в его представлении для клиента.
 export function currencyValue(state, def, levelOf) {
   if (def.isLevel) return levelOf(state.xp);
   if (def.spiceIndex !== undefined) return (state.spices || [])[def.spiceIndex] || 0;
+  if (def.herbIndex !== undefined) return herbCount((state.herbarium || state.herb || [])[def.herbIndex] || 0);
   return state[def.key];
 }

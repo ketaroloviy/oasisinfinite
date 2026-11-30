@@ -148,6 +148,25 @@
     .spiceRow { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid rgba(127,127,127,.2); }
     .spiceRow.off { opacity: .4; }
     .backBtn { margin-top: 10px; width: 100%; }
+    .hrow { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+    .hrow.off { opacity: .4; }
+    .hrow .hn { display: flex; justify-content: space-between; font-weight: 700; }
+    .hrow .hd { font-size: 12px; opacity: .8; margin: 2px 0 8px; }
+    .slots { display: flex; gap: 6px; }
+    .slot { flex: 1; text-align: center; border-radius: 10px; padding: 8px 2px; font-size: 12px; background: rgba(127,127,127,.18); }
+    .slot b { display: block; font-size: 13px; }
+    .slot.have.r0 { background: #3a7bd5; color: #fff; }
+    .slot.have.r1 { background: #8e44ad; color: #fff; }
+    .slot.have.r2 { background: #e0a800; color: #2b1f06; box-shadow: 0 0 8px rgba(224,168,0,.7); }
+    #herbPop { z-index: 30; }
+    .herbCard { text-align: center; animation: pop .45s cubic-bezier(.2,1.4,.4,1); border: 3px solid var(--gold); }
+    .herbCard.r0 { border-color: #3a7bd5; box-shadow: 0 0 30px rgba(58,123,213,.8); }
+    .herbCard.r1 { border-color: #8e44ad; box-shadow: 0 0 36px rgba(142,68,173,.9); }
+    .herbCard.r2 { border-color: #e0a800; box-shadow: 0 0 48px rgba(224,168,0,1); }
+    .herbCard .rar { font-size: 22px; font-weight: 800; margin: 8px 0 2px; }
+    .herbCard.r0 .rar { color: #3a7bd5; } .herbCard.r1 .rar { color: #8e44ad; } .herbCard.r2 .rar { color: #e0a800; }
+    .herbCard .bonus { font-weight: 700; margin: 8px 0 14px; }
+    @keyframes pop { from { transform: scale(.4) rotate(-6deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
     input { -webkit-user-select: text; user-select: text; }
     .adminBox { flex: 1; min-height: 0; overflow-y: auto; margin-top: 10px; padding-bottom: 6px; }
     #admSearch { width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--card); color: inherit; font-size: 15px; }
@@ -270,6 +289,16 @@
     </div>
   </div>
 
+  <div class="modal" id="herbPop" hidden>
+    <div class="card herbCard" id="herbCard">
+      <div>Выпал предмет гербария!</div>
+      <div class="rar" id="herbRar"></div>
+      <div id="herbName"></div>
+      <div class="bonus" id="herbBonus"></div>
+      <button class="btn" id="herbOk" style="width:100%">Отлично</button>
+    </div>
+  </div>
+
   <div class="modal" id="modal" hidden>
     <div class="card">
       <h3>Пока тебя не было</h3>
@@ -282,7 +311,7 @@
     import {
       levelInfo, applyClicks, minerPrice, minersCost, workerPrice, workersCost,
       gardenCells, gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
-      spiceNeed, seedCost, spiceShares,
+      spiceNeed, seedCost, spiceShares, herbCount, herbBonus,
     } from './core.js';
     import { NODES, BRANCH_INFO, NODE_BY_ID, checkBuy, nodeCost } from './talents.js';
     import { CURRENCIES, currencyValue } from './currencies.js';
@@ -317,6 +346,7 @@
     const GCELLS = gardenCells();
     let sheetMode = null;   // 'menu' | 'irr' | 'harv' | 'seeds' | 'herb' | null
     let sheetEls = {};
+    const herbQueue = [];   // найденные предметы гербария, ждущие показа
     let isAdmin = false;   // сервер сообщает, админ ли ты
     let admTarget = null;  // null = я, иначе id другого игрока
     let admView = null;    // состояние выбранного другого игрока
@@ -386,6 +416,9 @@
       if (data.isAdmin !== undefined) isAdmin = !!data.isAdmin;
       if (data.garden) gardenCfg = data.garden;
       if (data.gmods) gm = data.gmods;
+      if (data.herb && data.herb.length) herbQueue.push(...data.herb);
+      if (data.idle && data.idle.herb && data.idle.herb.length) herbQueue.push(...data.idle.herb);
+      showNextHerb();
       readyLocal = { ...(S.garden ? S.garden.ready : {}) };
       reapplyPendingHarvests();
       syncAt = performance.now();
@@ -1117,9 +1150,27 @@
           body.appendChild(row);
         });
       } else {
-        const p = document.createElement('p');
-        p.textContent = 'Здесь будут редкие предметы коллекции. Скоро.';
-        body.appendChild(p);
+        const sum = document.createElement('div');
+        sum.className = 'spiceRow';
+        sum.innerHTML = '<b>Найдено предметов</b><span id="herbTotal"></span>';
+        body.appendChild(sum);
+        gardenCfg.spices.forEach((name, t) => {
+          const row = document.createElement('div');
+          row.className = 'hrow';
+          row.innerHTML = '<div class="hn"><span></span><span></span></div><div class="hd"></div><div class="slots"></div>';
+          row.querySelector('.hn span').textContent = (t + 1) + '. ' + name;
+          const slots = row.querySelector('.slots');
+          const els = [];
+          for (let r = 0; r < 3; r++) {
+            const s = document.createElement('div');
+            s.className = 'slot r' + r;
+            s.innerHTML = '<b></b><span></span>';
+            slots.appendChild(s);
+            els.push(s);
+          }
+          sheetEls['hb' + t] = { row, els, hn: row.querySelector('.hn span:last-child'), hd: row.querySelector('.hd') };
+          body.appendChild(row);
+        });
       }
       $('gSheet').hidden = false;
       updateSheet(display());
@@ -1178,6 +1229,27 @@
           row.className = 'spiceRow' + (open ? '' : ' off');
           setText(row.children[1], open ? S.spices[t] + ' · ' + fmt(shares[t] * 100) + '% выпадений' : 'закрыто');
         });
+      } else if (sheetMode === 'herb') {
+        let total = 0;
+        const hc = gardenCfg.herbarium;
+        gardenCfg.spices.forEach((name, t) => {
+          const e = sheetEls['hb' + t];
+          const mask = S.herbarium[t];
+          const open = t < g.seeds;
+          const n = herbCount(mask);
+          total += n;
+          e.row.className = 'hrow' + (open ? '' : ' off');
+          setText(e.hn, n + ' / 3');
+          setText(e.hd, open ? 'Шанс удвоить сбор: ' + Math.round(herbBonus(hc, mask) * 100) + '%' : 'Культура закрыта');
+          for (let r = 0; r < 3; r++) {
+            const have = (mask >> r) & 1;
+            const cls = 'slot r' + r + (have ? ' have' : '');
+            if (e.els[r].className !== cls) e.els[r].className = cls;
+            setText(e.els[r].children[0], have ? hc.rarities[r] : '?');
+            setText(e.els[r].children[1], '+' + Math.round(hc.bonuses[r] * 100) + '%');
+          }
+        });
+        setText(document.getElementById('herbTotal'), total + ' / 27');
       } else if (sheetMode === 'seeds') {
         const shares = spiceShares(gardenCfg, g.seeds);
         for (let i = 0; i < 9; i++) {
@@ -1212,6 +1284,18 @@
 
     function spiceOk(need) {
       return !need || S.spices[need.tier - 1] >= need.count;
+    }
+
+    function showNextHerb() {
+      if (!herbQueue.length || !$('herbPop').hidden || !gardenCfg) return;
+      const f = herbQueue.shift();
+      const hc = gardenCfg.herbarium;
+      $('herbCard').className = 'card herbCard r' + f.rarity;
+      $('herbRar').textContent = hc.rarities[f.rarity];
+      $('herbName').textContent = 'Гербарий: ' + gardenCfg.spices[f.tier];
+      $('herbBonus').textContent = '+' + Math.round(hc.bonuses[f.rarity] * 100) + '% к шансу удвоить ' + gardenCfg.spices[f.tier];
+      $('herbPop').hidden = false;
+      if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
     }
 
     function closeSheetStep() {
@@ -1324,6 +1408,7 @@
       $('tabGarden').addEventListener('click', () => showView('garden'));
       $('gGrid').addEventListener('pointerdown', onGardenTap);
       $('gSheetBack').addEventListener('click', closeSheetStep);
+      $('herbOk').addEventListener('click', () => { $('herbPop').hidden = true; showNextHerb(); });
       $('subMine').addEventListener('click', () => setTreeSel('mine'));
       $('subSmelter').addEventListener('click', () => setTreeSel('smelter'));
       $('btnCast').addEventListener('click', () => smeltAction('cast'));

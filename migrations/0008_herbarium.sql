@@ -1,0 +1,1 @@
+ALTER TABLE players ADD COLUMN herbarium TEXT NOT NULL DEFAULT '[0,0,0,0,0,0,0,0,0]';

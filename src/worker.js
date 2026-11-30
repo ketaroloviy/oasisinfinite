@@ -2,7 +2,7 @@ import { checkInitData } from './auth.js';
 import {
   levelInfo, xpForLevel, applyClicks, refillQueue, minersCost, workersCost, rollWeighted,
   gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
-  spiceNeed, seedCost,
+  spiceNeed, seedCost, herbBonus, findHerbarium,
 } from '../public/core.js';
 import { CURRENCIES, currencyValue } from '../public/currencies.js';
 import { computeMods, NODE_BY_ID, checkBuy, nodeCost } from '../public/talents.js';
@@ -11,6 +11,7 @@ import balance from '../config/balance.json';
 const mine = balance.mine;
 const smelter = balance.smelter;
 const garden = balance.garden;
+const herb = garden.herbarium;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -99,14 +100,27 @@ function rollSpiceTier(seeds) {
   return 0;
 }
 
+// Упало n пряностей номер tier (0..8): учитываем удвоение от гербария и ищем предметы гербария.
+function dropSpices(s, tier, n, gain, found) {
+  if (n <= 0) return;
+  const mask = s.herb[tier];
+  const bonus = herbBonus(herb, mask);
+  const extra = n === 1 ? (rand() < bonus ? 1 : 0) : Math.floor(n * bonus + rand());
+  s.spices[tier] += n + extra;
+  gain[tier] += n + extra;
+  const r = findHerbarium(herb, mask, n, rand);
+  if (r.found.length) {
+    s.herb[tier] = r.mask;
+    for (const rarity of r.found) found.push({ tier, rarity });
+  }
+}
+
 // Раздать total упавших пряностей по открытым культурам (для офлайн-сбора фермеров).
-function spreadSpices(s, total, gain) {
+function spreadSpices(s, total, gain, found) {
   const w = garden.spiceWeights.slice(0, s.seeds);
   const sum = w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < w.length; i++) {
-    const n = Math.floor((total * w[i]) / sum + rand());
-    s.spices[i] += n;
-    gain[i] += n;
+    dropSpices(s, i, Math.floor((total * w[i]) / sum + rand()), gain, found);
   }
 }
 
@@ -190,6 +204,7 @@ function toState(p) {
     talents: parseJsonArray(p.talents), feverUntil: p.fever_until, smelter: p.smelter_unlocked,
     aksum: p.aksum, smiths: p.smiths,
     ivy: p.ivy, spices: padSpices(parseJsonArray(p.spices)), seeds: p.seeds,
+    herb: padSpices(parseJsonArray(p.herbarium)),
     ring: p.garden_ring, farmers: p.garden_farmers, growLvl: p.garden_growth, yieldLvl: p.garden_yield,
     gReady: parseJsonObject(p.garden_ready),
     smStage: p.smelter_stage, smCoin: p.smelter_coin,
@@ -208,6 +223,7 @@ function view(p, s) {
     ivy: s.ivy,
     spices: s.spices,
     seeds: s.seeds,
+    herbarium: s.herb,
     garden: {
       unlocked: gardenUnlocked(s), ring: s.ring, farmers: s.farmers,
       growLvl: s.growLvl, yieldLvl: s.yieldLvl, seeds: s.seeds, ready: s.gReady,
@@ -231,7 +247,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
        miners = ?, idle_at = ?,
        talents = ?, fever_until = ?, smelter_unlocked = ?,
        aksum = ?, smiths = ?,
-       ivy = ?, spices = ?, seeds = ?, garden_ring = ?, garden_farmers = ?, garden_growth = ?, garden_yield = ?, garden_ready = ?,
+       ivy = ?, spices = ?, seeds = ?, garden_ring = ?, garden_farmers = ?, garden_growth = ?, garden_yield = ?, garden_ready = ?, herbarium = ?,
        smelter_stage = ?, smelter_coin = ?, smelter_ready_at = ?, smelter_lock_until = ?, smelter_streak = ?,
        click_tokens = ?, click_tokens_at = ?,
        last_sync_at = ?, version = version + 1
@@ -242,7 +258,7 @@ async function save(env, p, s, tokens, tokensAt, nowMs) {
           s.miners, s.idleAt,
           JSON.stringify(s.talents), s.feverUntil, s.smelter,
           s.aksum, s.smiths,
-          s.ivy, JSON.stringify(s.spices), s.seeds, s.ring, s.farmers, s.growLvl, s.yieldLvl, JSON.stringify(s.gReady),
+          s.ivy, JSON.stringify(s.spices), s.seeds, s.ring, s.farmers, s.growLvl, s.yieldLvl, JSON.stringify(s.gReady), JSON.stringify(s.herb),
           s.smStage, s.smCoin, s.smReadyAt, s.smLockUntil, s.smStreak,
           tokens, tokensAt,
           Math.floor(nowMs / 1000), p.telegram_id, p.version)
@@ -267,16 +283,17 @@ function settleIdle(s, base, nowMs) {
   // Фермеры собирают Плющ и пряности (опыт за них не даётся).
   let ivy = 0;
   const spices = new Array(9).fill(0);
+  const herbFound = [];
   if (s.farmers > 0 && credited > 0) {
     const gm = gardenMods(s);
     const harvests = (s.farmers * credited) / gm.growSeconds;
     ivy = harvests * gm.ivyPerHarvest;
     s.ivy += ivy;
-    spreadSpices(s, Math.floor(harvests * garden.spiceChance + rand()), spices);
+    spreadSpices(s, Math.floor(harvests * garden.spiceChance + rand()), spices, herbFound);
   }
 
   s.idleAt = nowMs;
-  return { seconds: raw, credited, gold, aksum, ivy, spices, capped: raw > mine.offlineCapSeconds };
+  return { seconds: raw, credited, gold, aksum, ivy, spices, herb: herbFound, capped: raw > mine.offlineCapSeconds };
 }
 
 // Общий каркас для всех действий: читает игрока, начисляет доход шахтёров,
@@ -302,6 +319,7 @@ async function mutate(env, user, fn, opts = {}) {
     const ok = await save(env, p, s, tokens, tokensAt, nowMs);
     if (!ok) continue; // кто-то успел изменить игрока, пробуем ещё раз
 
+    for (const f of idle.herb) await logEvent(env, user.id, 'herbarium_found', f, nowMs);
     for (const [type, payload] of out.events || []) {
       await logEvent(env, user.id, type, payload, nowMs);
     }
@@ -573,6 +591,7 @@ async function handleAdminAdjust(request, env) {
       to = Math.min(def.max, Math.max(def.min, to));
       if (def.isLevel) s.xp = xpForLevel(to);
       else if (def.spiceIndex !== undefined) s.spices[def.spiceIndex] = to;
+      else if (def.herbIndex !== undefined) s.herb[def.herbIndex] = (1 << to) - 1;
       else s[def.key] = to;
       applied.push({ field: def.id, mode: ch.mode, value, from, to });
     }
@@ -609,6 +628,7 @@ async function handleGarden(request, env) {
       const seen = new Set();
       let ok = 0;
       const spiceGain = new Array(9).fill(0);
+      const herbFound = [];
       for (const raw of list) {
         const i = Number(raw);
         // ручной сбор: только открытые клетки, за которыми не закреплён фермер
@@ -619,15 +639,16 @@ async function handleGarden(request, env) {
         s.gReady[i] = Math.max(ready, nowMs - tolMs) + growMs;
         ok++;
         if (rand() < garden.spiceChance) {
-          const t = rollSpiceTier(s.seeds);
-          s.spices[t] += 1;
-          spiceGain[t] += 1;
+          dropSpices(s, rollSpiceTier(s.seeds), 1, spiceGain, herbFound);
         }
       }
       const ivy = ok * gm.ivyPerHarvest;
       s.ivy += ivy;
       s.xp += ok * garden.xpPerHarvest * base.xpMult;
-      return { body: { harvested: ok, gained: { ivy, spices: spiceGain } } };
+      return {
+        body: { harvested: ok, gained: { ivy, spices: spiceGain }, herb: herbFound },
+        events: herbFound.map((f) => ['herbarium_found', f]),
+      };
     }
 
     if (action === 'farmer') {
