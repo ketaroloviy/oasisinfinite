@@ -153,3 +153,23 @@ export function upgradeCost(g, kind, lvl) {
 export function ringCost(g, ring) {
   return g.ringCosts[ring - 1];
 }
+
+// Нужны ли пряности для следующего уровня улучшения. kind: "growth" | "yield" | "ring".
+// level: текущий уровень улучшения (для "ring" — сколько колец открыто сейчас).
+export function spiceNeed(g, kind, level) {
+  const table = kind === 'growth' ? g.growSpice : kind === 'yield' ? g.yieldSpice : g.ringSpice;
+  const e = table && table[String(level)];
+  return e ? { tier: e[0], count: e[1] } : null;
+}
+
+// Цена открытия культуры номер tier (2..9): Плющ и пряности предыдущего тира.
+export function seedCost(g, tier) {
+  return { ivy: g.seedIvy[tier - 1], tier: tier - 1, count: g.seedSpice[tier - 1] };
+}
+
+// Доля выпадений каждой пряности среди открытых культур (сумма равна 1).
+export function spiceShares(g, seeds) {
+  const w = g.spiceWeights.slice(0, seeds);
+  const sum = w.reduce((a, b) => a + b, 0);
+  return g.spiceWeights.map((x, i) => (i < seeds ? x / sum : 0));
+}

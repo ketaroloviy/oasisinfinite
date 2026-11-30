@@ -9,6 +9,7 @@ export const CURRENCIES = [
   { id: 'nuggets', name: 'Самородки', key: 'nuggets', int: true,  min: 0, max: 1e12 },
   { id: 'aksum',   name: 'Аксумм',    key: 'aksum',   int: false, min: 0, max: 1e15 },
   { id: 'ivy',     name: 'Плющ',      key: 'ivy',     int: false, min: 0, max: 1e15 },
+  { id: 'seeds',   name: 'Открыто культур', key: 'seeds', int: true, min: 1, max: 9 },
   // Пряности лежат массивом s.spices, spiceIndex — номер пряности (0 = Шалфей).
   { id: 'spice1', name: 'Шалфей',            key: 'spices', spiceIndex: 0, int: true, min: 0, max: 1e12 },
   { id: 'spice2', name: 'Полынь',            key: 'spices', spiceIndex: 1, int: true, min: 0, max: 1e12 },

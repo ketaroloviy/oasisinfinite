@@ -2,6 +2,7 @@ import { checkInitData } from './auth.js';
 import {
   levelInfo, xpForLevel, applyClicks, refillQueue, minersCost, workersCost, rollWeighted,
   gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
+  spiceNeed, seedCost,
 } from '../public/core.js';
 import { CURRENCIES, currencyValue } from '../public/currencies.js';
 import { computeMods, NODE_BY_ID, checkBuy, nodeCost } from '../public/talents.js';
@@ -206,6 +207,7 @@ function view(p, s) {
     smiths: s.smiths,
     ivy: s.ivy,
     spices: s.spices,
+    seeds: s.seeds,
     garden: {
       unlocked: gardenUnlocked(s), ring: s.ring, farmers: s.farmers,
       growLvl: s.growLvl, yieldLvl: s.yieldLvl, seeds: s.seeds, ready: s.gReady,
@@ -593,7 +595,7 @@ async function handleGarden(request, env) {
     body = null;
   }
   const action = body && body.action;
-  if (!['harvest', 'farmer', 'upgrade'].includes(action)) return json({ error: 'bad_request' }, 400);
+  if (!['harvest', 'farmer', 'upgrade', 'seed'].includes(action)) return json({ error: 'bad_request' }, 400);
 
   return mutate(env, auth.user, ({ s, base, nowMs }) => {
     if (!gardenUnlocked(s)) return { fail: { error: 'locked_feature', status: 403 } };
@@ -640,23 +642,43 @@ async function handleGarden(request, env) {
       return { body: { hired: count, cost }, events: [['farmers_hired', { count, cost }]] };
     }
 
+    if (action === 'seed') {
+      if (s.seeds >= 9) return { fail: { error: 'limit', status: 409 } };
+      const next = s.seeds + 1;
+      const cost = seedCost(garden, next);
+      if (s.ivy < cost.ivy) return { fail: { error: 'not_enough_ivy', status: 409 } };
+      if (s.spices[cost.tier - 1] < cost.count) return { fail: { error: 'not_enough_spice', status: 409 } };
+      s.ivy -= cost.ivy;
+      s.spices[cost.tier - 1] -= cost.count;
+      s.seeds = next;
+      return { body: { seed: next, cost }, events: [['seed_unlocked', { tier: next, cost }]] };
+    }
+
     // upgrade
     const kind = body.kind;
+    // Улучшение за Плющ, а на некоторых уровнях ещё и за пряности.
+    const pay = (ivyCost, need) => {
+      if (s.ivy < ivyCost) return 'not_enough_ivy';
+      if (need && s.spices[need.tier - 1] < need.count) return 'not_enough_spice';
+      s.ivy -= ivyCost;
+      if (need) s.spices[need.tier - 1] -= need.count;
+      return null;
+    };
     if (kind === 'growth' || kind === 'yield') {
       const lvl = kind === 'growth' ? s.growLvl : s.yieldLvl;
       const max = kind === 'growth' ? garden.growMax : garden.yieldMax;
       if (lvl >= max) return { fail: { error: 'limit', status: 409 } };
       const cost = upgradeCost(garden, kind, lvl);
-      if (s.ivy < cost) return { fail: { error: 'not_enough_ivy', status: 409 } };
-      s.ivy -= cost;
+      const err = pay(cost, spiceNeed(garden, kind, lvl));
+      if (err) return { fail: { error: err, status: 409 } };
       if (kind === 'growth') s.growLvl += 1; else s.yieldLvl += 1;
       return { body: { upgraded: kind, cost }, events: [['garden_upgrade', { kind, level: lvl + 1, cost }]] };
     }
     if (kind === 'ring') {
       if (s.ring >= garden.ringMax) return { fail: { error: 'limit', status: 409 } };
       const cost = ringCost(garden, s.ring);
-      if (s.ivy < cost) return { fail: { error: 'not_enough_ivy', status: 409 } };
-      s.ivy -= cost;
+      const err = pay(cost, spiceNeed(garden, 'ring', s.ring));
+      if (err) return { fail: { error: err, status: 409 } };
       s.ring += 1;
       return { body: { upgraded: 'ring', cost }, events: [['garden_upgrade', { kind: 'ring', level: s.ring, cost }]] };
     }

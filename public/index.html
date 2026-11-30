@@ -282,6 +282,7 @@
     import {
       levelInfo, applyClicks, minerPrice, minersCost, workerPrice, workersCost,
       gardenCells, gardenPlots, growSeconds, harvestIvy, farmerPrice, farmersCost, upgradeCost, ringCost,
+      spiceNeed, seedCost, spiceShares,
     } from './core.js';
     import { NODES, BRANCH_INFO, NODE_BY_ID, checkBuy, nodeCost } from './talents.js';
     import { CURRENCIES, currencyValue } from './currencies.js';
@@ -1027,6 +1028,7 @@
           const code = err.data && err.data.error;
           statusEl.textContent =
             code === 'not_enough_ivy' ? 'Не хватает Плюща' :
+            code === 'not_enough_spice' ? 'Не хватает пряностей' :
             code === 'limit' ? 'Больше улучшить нельзя' :
             code === 'locked_feature' ? 'Сад ещё закрыт' : 'Не удалось выполнить';
           await doSync();
@@ -1100,11 +1102,23 @@
           body.appendChild(row);
           sheetEls['sp' + t] = row;
         });
+      } else if (mode === 'seeds') {
+        gardenCfg.spices.forEach((name, i) => {
+          const row = document.createElement('div');
+          row.className = 'urow';
+          row.innerHTML = '<div class="t"></div><div class="d"></div><div class="row"></div>';
+          row.querySelector('.t').textContent = (i + 1) + '. ' + name;
+          const b = document.createElement('button');
+          b.className = 'btn small';
+          b.style.flex = '1';
+          b.addEventListener('click', () => gardenAction({ action: 'seed' }, 'Новая культура открыта!'));
+          row.querySelector('.row').appendChild(b);
+          sheetEls['sd' + i] = { d: row.querySelector('.d'), b };
+          body.appendChild(row);
+        });
       } else {
         const p = document.createElement('p');
-        p.textContent = mode === 'seeds'
-          ? 'Здесь будут открываться новые культуры. Пока открыт только Шалфей. Скоро.'
-          : 'Здесь будут редкие предметы коллекции. Скоро.';
+        p.textContent = 'Здесь будут редкие предметы коллекции. Скоро.';
         body.appendChild(p);
       }
       $('gSheet').hidden = false;
@@ -1123,17 +1137,19 @@
       const g = S.garden;
       if (sheetMode === 'irr') {
         const gl = g.growLvl, yl = g.yieldLvl;
-        setText(sheetEls.growthD, 'Ур. ' + gl + ' / ' + gardenCfg.growMax + ' · созревание ' + fmt(gm.growSeconds) + ' с');
         const gMax = gl >= gardenCfg.growMax;
         const gCost = upgradeCost(gardenCfg, 'growth', gl);
+        const gNeed = gMax ? null : spiceNeed(gardenCfg, 'growth', gl);
+        setText(sheetEls.growthD, 'Ур. ' + gl + ' / ' + gardenCfg.growMax + ' · созревание ' + fmt(gm.growSeconds) + ' с' + needText(gNeed));
         setText(sheetEls.growth, gMax ? 'Максимум' : 'Улучшить · ' + fmt(gCost));
-        sheetEls.growth.disabled = gMax || d.ivy < gCost;
+        sheetEls.growth.disabled = gMax || d.ivy < gCost || !spiceOk(gNeed);
 
-        setText(sheetEls.yieldD, 'Ур. ' + yl + ' / ' + gardenCfg.yieldMax + ' · ' + fmt(gm.ivyPerHarvest) + ' Плюща за сбор');
         const yMax = yl >= gardenCfg.yieldMax;
         const yCost = upgradeCost(gardenCfg, 'yield', yl);
+        const yNeed = yMax ? null : spiceNeed(gardenCfg, 'yield', yl);
+        setText(sheetEls.yieldD, 'Ур. ' + yl + ' / ' + gardenCfg.yieldMax + ' · ' + fmt(gm.ivyPerHarvest) + ' Плюща за сбор' + needText(yNeed));
         setText(sheetEls.yield, yMax ? 'Максимум' : 'Улучшить · ' + fmt(yCost));
-        sheetEls.yield.disabled = yMax || d.ivy < yCost;
+        sheetEls.yield.disabled = yMax || d.ivy < yCost || !spiceOk(yNeed);
 
         const plots = gardenPlots(g.ring);
         setText(sheetEls.farmersD, g.farmers + ' / ' + plots + ' · ' + fmt(g.farmers * gm.farmerIvy) + ' Плюща в секунду');
@@ -1148,19 +1164,54 @@
         const size = 2 * g.ring + 1;
         const rMax = g.ring >= gardenCfg.ringMax;
         const rCost = rMax ? 0 : ringCost(gardenCfg, g.ring);
-        setText(sheetEls.ringD, 'Сейчас ' + size + '×' + size + (rMax ? '' : ', дальше ' + (size + 2) + '×' + (size + 2)) + ' · клеток: ' + plots);
+        const rNeed = rMax ? null : spiceNeed(gardenCfg, 'ring', g.ring);
+        setText(sheetEls.ringD, 'Сейчас ' + size + '×' + size + (rMax ? '' : ', дальше ' + (size + 2) + '×' + (size + 2)) + ' · клеток: ' + plots + needText(rNeed));
         setText(sheetEls.ring, rMax ? 'Всё поле открыто' : 'Открыть · ' + fmt(rCost));
-        sheetEls.ring.disabled = rMax || d.ivy < rCost;
+        sheetEls.ring.disabled = rMax || d.ivy < rCost || !spiceOk(rNeed);
       } else if (sheetMode === 'harv') {
         const hv = document.getElementById('hvIvy');
         if (hv) setText(hv, fmt(d.ivy));
+        const shares = spiceShares(gardenCfg, g.seeds);
         gardenCfg.spices.forEach((name, t) => {
           const row = sheetEls['sp' + t];
           const open = t < g.seeds;
           row.className = 'spiceRow' + (open ? '' : ' off');
-          setText(row.children[1], open ? String(S.spices[t]) : 'закрыто');
+          setText(row.children[1], open ? S.spices[t] + ' · ' + fmt(shares[t] * 100) + '% выпадений' : 'закрыто');
         });
+      } else if (sheetMode === 'seeds') {
+        const shares = spiceShares(gardenCfg, g.seeds);
+        for (let i = 0; i < 9; i++) {
+          const { d: dEl, b } = sheetEls['sd' + i];
+          const tier = i + 1;
+          if (tier <= g.seeds) {
+            setText(dEl, 'Открыта · ' + fmt(shares[i] * 100) + '% выпадений');
+            setText(b, 'Открыто');
+            b.disabled = true;
+          } else if (tier === g.seeds + 1) {
+            const c = seedCost(gardenCfg, tier);
+            const have = S.spices[c.tier - 1];
+            setText(dEl, 'Нужно: ' + fmt(c.ivy) + ' Плюща и ' + gardenCfg.spices[c.tier - 1] + ' ×' + c.count + ' (есть ' + have + ')');
+            setText(b, 'Открыть · ' + fmt(c.ivy));
+            b.disabled = d.ivy < c.ivy || have < c.count;
+          } else {
+            setText(dEl, 'Сначала открой: ' + gardenCfg.spices[tier - 2]);
+            setText(b, 'Закрыто');
+            b.disabled = true;
+          }
+        }
       }
+    }
+
+    // Текст «нужно: пряность ×N (есть M)» для улучшений, требующих пряности.
+    function needText(need) {
+      if (!need) return '';
+      const have = S.spices[need.tier - 1];
+      const closed = need.tier > S.garden.seeds ? ', культура закрыта' : '';
+      return ' · нужно: ' + gardenCfg.spices[need.tier - 1] + ' ×' + need.count + ' (есть ' + have + closed + ')';
+    }
+
+    function spiceOk(need) {
+      return !need || S.spices[need.tier - 1] >= need.count;
     }
 
     function closeSheetStep() {
